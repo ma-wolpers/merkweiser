@@ -27,11 +27,11 @@ from ..core.automerge_log import undo_automerge as _undo_automerge
 from ..core.conflicts import CaseKind, ConflictCase, auto_merge, classify
 from ..core.doc_cache import DocumentCache
 from ..core.document import Document, ParsedNote, parse_document
-from ..core.edits import add_todo, set_project, set_status, set_urgency
+from ..core.edits import TodoChange, TodoEdit, add_todo, set_project
+from ..core.edits import set_todos as plan_todos
 from ..core.fs_probe import GUARANTEE, VaultNotWritableError, probe_install_mode
 from ..core.fsops import FsOps
 from ..core.history import History
-from ..core.inline import TodoStatus, Urgency
 from ..core.backups import recover_undos
 from ..core.duplicates import recover_duplicates
 from ..core.time_ops import recover_time_ops
@@ -48,7 +48,7 @@ from ..core.retention import prune_ops, prune_sidecars
 from ..core.safe_write import ChangedBeforeWriteError, WriteResult, Writer
 from ..core.step_ops import run_step
 from ..core.vault import DayPattern, VaultIndex, scan, write_target
-from ..core.watch import Changes, State, observe, poll
+from ..core.watch import Changes, State, observe, poll, stat_entry
 from ..ports.clock import Clock
 from .routine_service import RoutineReport, on_poll, run_due
 from .settings import Settings
@@ -119,6 +119,19 @@ class StartReport:
 
 
 @dataclass(frozen=True)
+class TodoWrite:
+    """Ergebnis von ``NotesService.set_todos`` (W11).
+
+    Attributes:
+        result: Ergebnis des einen Schreibvorgangs.
+        skipped: Nicht übernommene Änderungen mit Grund (``edits.TodoEdit.skipped``).
+    """
+
+    result: WriteResult
+    skipped: tuple[tuple[TodoChange, str], ...] = ()
+
+
+@dataclass(frozen=True)
 class DayFile:
     """Eine Tagesdatei in der Tagesansicht."""
 
@@ -182,6 +195,7 @@ class NotesService:
         self.index: VaultIndex = scan(root, self.pattern)
         self.busy: set[str] = set()
         self._watch: State = {}
+        self._own: State = {}  # eigene Schreibvorgänge seit dem letzten Poll (W11, ``_edit``)
         self.routines = RoutineReport()  # letzter Routinen-Durchlauf (W9)
 
     # --- Start und Beobachtung ----------------------------------------------------
@@ -240,19 +254,27 @@ class NotesService:
 
         Der Routinen-Durchlauf (``routine_service.on_poll``) läuft bei Änderungen
         oder wenn seit dem letzten Durchlauf ein neuer Tag begonnen hat; sein
-        Bericht steht danach in ``self.routines``. Eigene Schreibvorgänge
-        erscheinen erst beim nächsten Poll als Änderung.
+        Bericht steht danach in ``self.routines``.
+
+        W11: Eigene Schreibvorgänge über ``_edit`` sind quittiert. Sieht der Poll
+        eine Datei genau so, wie sie nach dem eigenen Schreiben war, meldet er
+        sie **nicht** als Änderung (die Oberfläche zeigt den Stand schon). Eine
+        fremde Änderung danach hat einen anderen Stat und wird gemeldet. Der
+        Routinen-Durchlauf und der Rescan sehen weiterhin alle Änderungen.
 
         Returns:
-            Die beobachteten Änderungen.
+            Die fremden Änderungen (ohne quittierte eigene).
         """
         if not self.read_only:
             self.writer.finish_due()
         changes, self._watch = poll(self.root, self._watch)
+        own, self._own = self._own, {}
         if changes.any:
             self.rescan()
         self.routines = on_poll(self, changes) or self.routines  # W9: neuer Tag oder geänderte Dateien
-        return changes
+        return Changes(added=frozenset(p for p in changes.added if own.get(p) != self._watch.get(p)),
+                       removed=changes.removed,
+                       modified=frozenset(p for p in changes.modified if own.get(p) != self._watch.get(p)))
 
     # --- Ansichten ------------------------------------------------------------------
 
@@ -389,30 +411,35 @@ class NotesService:
     # --- Aktionen ---------------------------------------------------------------------
 
     @_writes
-    def set_status(self, target: Target, status: TodoStatus) -> WriteResult:
-        """Todo offen, erledigt oder verpasst setzen (Zielzustand, ``edits.set_status``).
+    def set_todos(self, relpath: str, changes: list[TodoChange]) -> TodoWrite:
+        """Zielzustände (Status, Ampel) mehrerer Todos einer Datei in **einem** Schreibvorgang (W11).
+
+        Einziger Schreibweg für Abhaken, verpasst und Ampel aus der Oberfläche
+        (``app.pending_todos`` bündelt die Klicks). Ziele, die nicht mehr passen,
+        werden übersprungen statt alles abzubrechen (``edits.set_todos``).
 
         Args:
-            target: Zeile des Todos.
-            status: ``TodoStatus.OPEN``, ``DONE`` oder ``MISSED``.
+            relpath: Tagesdatei.
+            changes: Zielzustände; alle Ziele liegen in ``relpath``.
 
         Returns:
-            Ergebnis des Schreibvorgangs.
+            Ergebnis des Schreibvorgangs und übersprungene Änderungen (aus der
+            letzten Planung, falls ``run_step`` neu geplant hat).
+
+        Raises:
+            ValueError: Ein Ziel liegt in einer anderen Datei.
+            StaleTargetError: Datei fehlt oder wurde wiederholt extern geändert.
         """
-        return self._edit(target.relpath, lambda doc: set_status(doc, target, status))
+        if any(change.target.relpath != relpath for change in changes):
+            raise ValueError(f"set_todos: alle Ziele müssen in {relpath} liegen")
+        planned: list[TodoEdit] = []
 
-    @_writes
-    def set_urgency(self, target: Target, level: Urgency) -> WriteResult:
-        """Dringlichkeitsstufe eines Todos setzen (Zielzustand, ``edits.set_urgency``).
+        def build(doc: Document) -> bytes:
+            planned.append(plan_todos(doc, changes))
+            return planned[-1].data
 
-        Args:
-            target: Zeile des Todos.
-            level: Gewünschte Stufe (farblos, Gelb, Rot).
-
-        Returns:
-            Ergebnis des Schreibvorgangs.
-        """
-        return self._edit(target.relpath, lambda doc: set_urgency(doc, target, level))
+        result = self._edit(relpath, build)
+        return TodoWrite(result, planned[-1].skipped if planned else ())
 
     @_writes
     def set_project(self, target: Target, name: str | None) -> WriteResult:
@@ -676,4 +703,7 @@ class NotesService:
 
         result = run_step(self.writer, None, relpath, self.settings.project_prefix, plan)
         self.cache.forget(relpath)
+        entry = stat_entry(self.root / relpath)
+        if result is not None and entry is not None:
+            self._own[relpath] = entry  # W11: quittiert, ``poll`` meldet es nicht als fremde Änderung
         return result or WriteResult("", "DONE")

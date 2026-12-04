@@ -2,6 +2,21 @@
 
 Verlauf aller relevanten Änderungen, auch interner. Neueste Einträge oben.
 
+## 2026-12-04 – W11 P2: `NotesService.set_todos`, eigene Schreibvorgänge quittiert
+
+- **`NotesService.set_todos(relpath, changes)` → `TodoWrite(result, skipped)`:**
+  - ist der einzige Schreibweg für Status und Ampel aus der Oberfläche;
+  - `set_status`/`set_urgency` sind entfallen; ihre einzigen Aufrufer saßen in `note_view.todo_line` und rufen bis P4 `set_todos` mit einem Ziel.
+  - `skipped` stammt aus der letzten Planung, falls `run_step` neu geplant hat.
+- **Quittung eigener Schreibvorgänge:**
+  - `_edit` merkt sich nach dem Schreiben `watch.stat_entry` der Datei.
+  - `poll()` filtert Dateien, deren Stat genau dem quittierten entspricht, aus den zurückgegebenen Änderungen. Damit baut der 5-s-Poll die Seite nach eigenen Aktionen nicht mehr ein zweites Mal neu, was Klicks verschlucken konnte.
+  - Rescan und Routinen-Durchlauf bekommen weiterhin die ungefilterten Änderungen.
+  - `stat_entry` ist aus `observe` herausgelöst (eine Stat-Quelle).
+- **Tests:**
+  - `test_notes_service`: ein Schreibvorgang für mehrere Todos, `skipped`, fremde Datei → `ValueError`; Poll nach eigenem Schreiben meldet nichts, eine fremde Änderung danach schon.
+  - Bestehende Tests rufen `set_todos` statt `set_status`.
+
 ## 2026-12-04 – W11 P1: mehrere Todo-Zielzustände in einem Edit
 
 - **`core/edits.py`:**

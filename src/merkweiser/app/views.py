@@ -331,7 +331,7 @@ def next_urgency(level: Urgency) -> Urgency:
     """Nächste Stufe beim Tipp auf den Stern: farblos → Gelb → Rot → farblos.
 
     Der Zyklus gehört zur Oberfläche: Sie berechnet aus der **angezeigten**
-    Stufe den Zielzustand und schreibt ihn mit ``NotesService.set_urgency``.
+    Stufe den Zielzustand und schreibt ihn gebündelt mit ``NotesService.set_todos`` (W11).
 
     Args:
         level: Angezeigte Stufe.

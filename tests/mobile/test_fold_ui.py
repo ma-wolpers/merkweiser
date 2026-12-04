@@ -67,8 +67,9 @@ def test_ticking_a_sub_todo_keeps_the_fold_state(tmp_path: Path) -> None:
     """Abhaken ändert den Schlüssel nicht; das abgehakte Unter-Todo wandert in den eingeklappten Teil."""
     app = fake(tmp_path, {"2026-01-15.md": DAY})
     from merkweiser.core.inline import TodoStatus
+    from merkweiser.core.edits import TodoChange
     from merkweiser.core.patch import Target
-    app.service.set_status(Target("2026-01-15.md", 2, "  - [ ] offen"), TodoStatus.DONE)
+    app.service.set_todos("2026-01-15.md", [TodoChange(Target("2026-01-15.md", 2, "  - [ ] offen"), status=TodoStatus.DONE)])
     shown = texts(tabs.day_view(app))
     assert "offen" not in shown and FOLD_CLOSED.format(4) in shown and SUB_MARK not in shown
 

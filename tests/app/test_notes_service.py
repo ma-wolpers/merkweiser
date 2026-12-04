@@ -7,7 +7,8 @@ import pytest
 
 from merkweiser.app.notes_service import MoveTag, NotesService, ProjectConflictError, SameDayMoveError
 from merkweiser.app.settings import Settings, load_settings, save_settings
-from merkweiser.core.inline import TodoStatus
+from merkweiser.core.inline import TodoStatus, Urgency
+from merkweiser.core.edits import TodoChange
 from merkweiser.core.patch import Target
 from merkweiser.core.query import Filter, StatusFilter, TextQuery
 from tests.fakes import FakeClock
@@ -69,10 +70,40 @@ def test_search_and_set_done_roundtrip(tmp_path: Path) -> None:
     (svc.root / "2026-01-02.md").write_bytes(b"Uni #uni\n- [ ] Lernen\n")
     svc.start()
     [hit] = svc.search(Filter(text=TextQuery("lernen"), nur_todos=True))
-    svc.set_status(Target(hit.relpath, hit.line_no, hit.text), TodoStatus.DONE)
+    svc.set_todos(hit.relpath, [TodoChange(Target(hit.relpath, hit.line_no, hit.text), status=TodoStatus.DONE)])
     settle(svc)
     done = svc.search(Filter(status=StatusFilter.ERLEDIGT))
     assert [h.text for h in done] == ["- [x] Lernen"] and done[0].tags == ("uni",)
+
+
+def test_set_todos_writes_once_and_reports_skipped(tmp_path: Path) -> None:
+    """W11: mehrere Todos einer Datei in einem Schreibvorgang; ein veraltetes Ziel wird mit Grund übersprungen."""
+    svc = service(tmp_path)
+    (svc.root / "2026-01-02.md").write_bytes(b"Notiz\n- [ ] a\n- [ ] b\n- [x] c\n")
+    svc.start()
+    day = "2026-01-02.md"
+    stale = TodoChange(Target(day, 3, "- [ ] c"), status=TodoStatus.MISSED)
+    written = svc.set_todos(day, [TodoChange(Target(day, 1, "- [ ] a"), status=TodoStatus.DONE),
+                                  TodoChange(Target(day, 2, "- [ ] b"), urgency=Urgency.ROT), stale])
+    assert written.result.state != "CONFLICTED" and [c for c, _r in written.skipped] == [stale]
+    assert (svc.root / day).read_bytes() == "Notiz\n- [x] a\n- [ ] ==🔴b==\n- [x] c\n".encode()
+    assert len([op for op in svc.store.all_ids()]) == 1
+    with pytest.raises(ValueError):
+        svc.set_todos(day, [TodoChange(Target("2026-01-03.md", 1, "- [ ] a"), status=TodoStatus.DONE)])
+
+
+def test_poll_does_not_report_own_writes_but_later_foreign_changes(tmp_path: Path) -> None:
+    """W11: Eigene Schreibvorgänge sind quittiert; eine fremde Änderung danach meldet der Poll wie bisher."""
+    svc = service(tmp_path)
+    day = svc.root / "2026-01-02.md"
+    day.write_bytes(b"Notiz\n- [ ] a\n")
+    svc.start()
+    svc.set_todos(day.name, [TodoChange(Target(day.name, 1, "- [ ] a"), status=TodoStatus.DONE)])
+    assert not svc.poll().any
+    svc.set_todos(day.name, [TodoChange(Target(day.name, 1, "- [x] a"), status=TodoStatus.OPEN)])
+    day.write_bytes(b"Notiz\n- [ ] a\n- [ ] fremd\n")
+    assert svc.poll().modified == {day.name}
+    assert not svc.poll().any
 
 
 def test_replace_note_text_external_change_elsewhere_is_applied(tmp_path: Path) -> None:

@@ -29,6 +29,7 @@ from ...app.tag_spans import text_parts
 from ...app.todo_tree import OPEN_ONLY, Fold, fold_key, fold_rows, hidden
 from ...app.views import NoteRef, Row, next_urgency, note_ref, note_rows
 from ...core.document import Document, ParsedNote
+from ...core.edits import TodoChange
 from ...core.inline import TodoStatus, Urgency, strip_urgency
 from .note_dialogs import note_actions
 from .tag_dialog import show_move_flow
@@ -200,7 +201,7 @@ def todo_line(app: "MobileApp", text: str, status: TodoStatus, urgency: Urgency,
     missed = status is TodoStatus.MISSED
 
     async def set_status(value: TodoStatus) -> None:
-        await app.act(lambda s: s.set_status(target, value))
+        await app.act(lambda s: s.set_todos(target.relpath, [TodoChange(target, status=value)]))
 
     async def toggle(e) -> None:
         await set_status(TodoStatus.DONE if e.control.value else TodoStatus.OPEN)
@@ -212,7 +213,7 @@ def todo_line(app: "MobileApp", text: str, status: TodoStatus, urgency: Urgency,
         await set_status(TodoStatus.OPEN if missed else TodoStatus.MISSED)
 
     async def cycle(_e) -> None:
-        await app.act(lambda s: s.set_urgency(target, next_urgency(urgency)))
+        await app.act(lambda s: s.set_todos(target.relpath, [TodoChange(target, urgency=next_urgency(urgency))]))
 
     async def move(_e) -> None:
         await show_move_flow(app, target)

@@ -58,12 +58,30 @@ def observe(root: Path) -> State:
         for name in filenames:
             if name.startswith(".") or not name.endswith(".md"):
                 continue
-            try:
-                stat = os.stat(os.path.join(folder, name))
-            except FileNotFoundError:
-                continue
-            state[name if rel_folder == "." else f"{rel_folder}/{name}"] = (stat.st_mtime_ns, stat.st_size)
+            entry = stat_entry(os.path.join(folder, name))
+            if entry is not None:
+                state[name if rel_folder == "." else f"{rel_folder}/{name}"] = entry
     return state
+
+
+def stat_entry(path: str | os.PathLike) -> tuple[int, int] | None:
+    """Änderungshinweis einer Datei, wie ``observe`` ihn erfasst (die eine Stat-Quelle).
+
+    Auch ``NotesService`` nutzt ihn, um eigene Schreibvorgänge zu quittieren
+    (W11): Gleicht der beobachtete Hinweis später genau diesem, war es die
+    eigene Änderung.
+
+    Args:
+        path: Datei.
+
+    Returns:
+        ``(mtime_ns, size)`` oder ``None``, wenn die Datei fehlt.
+    """
+    try:
+        stat = os.stat(path)
+    except FileNotFoundError:
+        return None
+    return stat.st_mtime_ns, stat.st_size
 
 
 def poll(root: Path, previous: State) -> tuple[Changes, State]:
