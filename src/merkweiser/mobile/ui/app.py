@@ -18,6 +18,15 @@ Zurück nach (``view.dart``: ``PopScope`` → ``confirm_pop``). Merkweiser geht 
 „Tag“ antwortet es ``True`` (Flet ruft ``SystemNavigator.pop``). Offene Dialoge
 schließt Flutter selbst, bevor die View gefragt wird.
 BAUSTELLE(Zurück): Verhalten auf dem Gerät nach Phase 2 prüfen.
+
+W11 – gebündeltes Speichern: Abhaken, verpasst und Ampel ändern die Zeile
+sofort (``note_view.todo_line``) und landen in ``self.pending``
+(``app.pending_todos``). Geschrieben wird nach ``Settings.flush_seconds`` ohne
+weiteren Tipp (Flush-Timer, Debounce) oder früher: ``render`` (Tabwechsel,
+Navigation, Unterseiten, Verschieben), ``act`` (jede andere Aktion, damit die
+Reihenfolge stimmt), ``open_vault`` und wenn die App in den Hintergrund geht.
+Regel: **Auf jeden Flush folgt ein Neuzeichnen**, sonst behielten Zeilen ihre
+Adressen vom alten Dateistand. Solange etwas wartet, pollt die App nicht.
 """
 
 from __future__ import annotations
@@ -33,10 +42,13 @@ import flet as ft
 
 from ...app.interrupted import open_issue_count
 from ...app.nav import Nav, PageRef
+from ...app.pending_todos import CONFLICT_MESSAGE, FlushReport, PendingTodos, TodoState, rebase_note_ref
+from ...app.views import NoteRef
 from ...app.ticker import Ticker
 from ...app.notes_service import NotesService, StartReport
 from ...app.settings import Settings, load_settings, save_settings
 from ...core.clock import SystemClock
+from ...core.patch import Target
 from ...ports.storage_access import AppStorage, FolderAccess
 from ..platform.flet_access import FletFolderAccess, resolve_app_storage
 from . import pages, tabs, time_view
@@ -65,6 +77,8 @@ class MobileApp:
         self.report: StartReport | None = None
         self.pages = Nav(len(TAB_NAMES))
         self.ticker = Ticker(lambda tick: self.page.run_task(tick))
+        self.pending = PendingTodos()  # W11: wartende Todo-Änderungen
+        self.flush_timer = Ticker(lambda tick: self.page.run_task(tick))
         self.time_tick = None  # von time_view gesetzt, solange eine Messung läuft
         self.notify = NotifyController(self)
         self.day: date = date.today()  # beim Öffnen des Vaults auf „heute“ laut Service-Uhr gesetzt
@@ -95,7 +109,8 @@ class MobileApp:
         self.page.run_task(self._poll_loop)
 
     async def open_vault(self) -> None:
-        """Öffnet den eingestellten Vault oder zeigt die Einrichtung."""
+        """Öffnet den eingestellten Vault oder zeigt die Einrichtung (Wartendes wird vorher noch geschrieben)."""
+        self._flush()
         root = Path(self.settings.vault) if self.settings.vault else None
         # Lesbar genügt: Ohne sichere Schreibweise öffnet NotesService schreibgeschützt.
         if root is None or not (root.is_dir() and os.access(root, os.R_OK)):
@@ -208,6 +223,8 @@ class MobileApp:
         Endet ein Schreibvorgang als ``CONFLICTED`` (die Datei wurde
         zwischenzeitlich verändert), wird das sofort gemeldet, statt dass die
         Konfliktdatei erst später unter Einstellungen → Konflikte auffällt.
+        W11: Wartende Todo-Änderungen werden **vorher** geschrieben; deren
+        Meldungen bleiben stehen, wenn die Aktion selbst nichts meldet.
 
         Args:
             action: Funktion ``service → beliebig``.
@@ -217,14 +234,16 @@ class MobileApp:
         """
         if self.service is None:
             return None
-        result = None
+        flushed = self._flush().problems()
+        result, message, conflicted = None, "", False
         try:
             result = action(self.service)
             conflicted = getattr(result, "state", None) == "CONFLICTED"
-            self.say("Die Datei wurde zwischendurch verändert. Deine Fassung liegt als Konfliktdatei vor "
-                     "(Einstellungen → Konflikte)." if conflicted else "", link=conflicted)
+            message = CONFLICT_MESSAGE if conflicted else ""
         except Exception as exc:  # Fehler sichtbar machen, nichts verschlucken
-            self.say(f"{type(exc).__name__}: {exc}")
+            message = f"{type(exc).__name__}: {exc}"
+        if message or not flushed:
+            self.say(message, link=conflicted)
         self.service.rescan()
         self.render()
         return result
@@ -247,8 +266,83 @@ class MobileApp:
         """Schreibt einen Diagnosebericht (``diagnostics_action.save_diagnostics``)."""
         await save_diagnostics(self, folder)
 
+    def queue_todo(self, target: Target, original: TodoState, wanted: TodoState, control: ft.Control) -> None:
+        """Zeigt eine geänderte Todo-Zeile an und legt den Zielzustand in die Warteschlange (W11).
+
+        Startet den Flush-Timer neu (Debounce): Geschrieben wird erst nach
+        ``Settings.flush_seconds`` ohne weiteren Tipp. Ist nichts mehr offen
+        (zurück zum Ursprung), läuft kein Timer.
+
+        Args:
+            target: Adresse vom Zeichenzeitpunkt.
+            original: Zustand laut Datei beim Zeichnen.
+            wanted: Angezeigter Zustand nach dem Tipp.
+            control: Die schon neu gesetzte Zeile (wird an den Client geschickt).
+        """
+        control.update()
+        self.pending.put(target, original, wanted)
+        if self.pending:
+            self.flush_timer.start(self._flush_later)
+        else:
+            self.flush_timer.stop()
+
+    async def _flush_later(self) -> None:
+        """Flush-Timer: nach der Pause schreiben und neu zeichnen (``render`` flusht)."""
+        await asyncio.sleep(self.settings.flush_seconds)
+        self.flush_timer.forget()  # sonst bräche ``_flush`` diesen Task selbst ab
+        self.render()
+
+    def _flush(self) -> FlushReport:
+        """Schreibt wartende Todo-Änderungen (``PendingTodos.flush``) und meldet Probleme.
+
+        Danach muss neu gezeichnet werden (Regel im Modul-Docstring); alle
+        Aufrufer tun das (``render`` selbst, ``act``, ``open_vault``,
+        ``fresh_note_ref``).
+
+        Returns:
+            Der Bericht (leer, wenn nichts gewartet hat).
+        """
+        self.flush_timer.stop()
+        if not self.pending or self.service is None:
+            return FlushReport()
+        report = self.pending.flush(self.service)
+        self.say(" ".join(report.problems()), link=report.conflicted)
+        return report
+
+    def fresh_note_ref(self, ref: NoteRef) -> NoteRef | None:
+        """Adresse einer Notiz für einen Dialog (Bearbeiten, Löschen, Verschieben), mit Wartendem geschrieben (W11).
+
+        Wartet nichts, bleibt ``ref``. Sonst wird geschrieben, neu gezeichnet und
+        die Notiz über ``pending_todos.rebase_note_ref`` wiedergefunden, damit
+        der Dialog den frischen Text zeigt und Speichern keine Konfliktdatei
+        erzeugt.
+
+        Args:
+            ref: Adresse vom Zeichenzeitpunkt.
+
+        Returns:
+            Frische Adresse oder ``None`` (Notiz hat sich anders geändert;
+            Hinweis ist gesetzt, die Seite neu gezeichnet).
+        """
+        if not self.pending or self.service is None:
+            return ref
+        applied = self._flush().applied
+        try:
+            fresh = rebase_note_ref(ref, applied, self.service.cache.get(ref.relpath))
+        except FileNotFoundError:
+            fresh = None
+        if fresh is None:
+            self.say("Die Notiz hat sich inzwischen geändert – bitte noch einmal öffnen.")
+        self.render()
+        return fresh
+
     def render(self) -> None:
-        """Zeichnet die oberste Seite des aktuellen Tabs (Unterseite oder Tab-Wurzel) neu."""
+        """Zeichnet die oberste Seite des aktuellen Tabs (Unterseite oder Tab-Wurzel) neu.
+
+        Schreibt vorher wartende Todo-Änderungen (W11), damit keine Ansicht
+        einen Stand ohne sie zeigt und alle Zeilen frische Adressen bekommen.
+        """
+        self._flush()
         builders = (tabs.day_view, tabs.todos_view, tabs.search_view, time_view.time_view, tabs.settings_view)
         top = self.pages.top()
         self.time_tick = None
@@ -286,6 +380,8 @@ class MobileApp:
         if "hide" in state or "pause" in state or "detach" in state:
             self.page_visible = False
             self.ticker.stop()
+            if self.pending:
+                self.render()  # W11: Wartendes schreiben, bevor Android die App beendet
             await self.notify.reschedule()  # W5: Stand beim Verlassen vorplanen
         elif "resume" in state or "show" in state:
             self.page_visible = True
@@ -302,8 +398,12 @@ class MobileApp:
             await self._poll_once()
 
     async def _poll_once(self) -> None:
-        """Ein Poll: Quarantänen abschließen, bei Änderungen neu zeichnen."""
-        if self.service is None:
+        """Ein Poll: Quarantänen abschließen, bei Änderungen neu zeichnen.
+
+        W11: Solange Todo-Änderungen warten, wird nicht gepollt (ein Neuzeichnen
+        würde schreiben, bevor die Pause um ist); der Flush zeichnet ohnehin neu.
+        """
+        if self.service is None or self.pending:
             return
         try:
             if self.service.poll().any:

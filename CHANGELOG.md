@@ -6,6 +6,7 @@ Alle sichtbaren Änderungen an Merkweiser stehen hier (Format: Keep a Changelog)
 
 ### Added
 
+- **Einstellung „Speichern nach Pause“:** Unter *Einstellungen* legst du fest, wie lange Merkweiser nach dem letzten Abhaken bzw. Stern-Tipp wartet, bevor gespeichert wird (0,5 bis 10 Sekunden, Standard 2).
 - **Todos mit Unterpunkten einklappen:** Unter einem Todo mit Unterpunkten steht „▸ N weitere“. Eingeklappt (Standard) siehst du nur die offenen Unter-Todos; erledigte und verpasste Unter-Todos sowie Punkte ohne Checkbox erscheinen erst nach einem Tipp darauf, „▾ einklappen“ klappt wieder zu. Offene Todos werden nie versteckt. Unter-Todos sind mit ↳ gekennzeichnet. Das gilt im Tab *Tag*, in der Suche, auf der Notiz-Seite und im Tab *Todos*; Merkweiser merkt sich bis zum Schließen der App, was du aufgeklappt hast.
 - **Tab *Todos* zeigt Unter-Todos unter ihrem Eltern-Todo:** Ein Unter-Todo ist kein eigener Eintrag mehr, sondern steht unter seinem obersten Eltern-Todo, auch wenn dieses schon erledigt ist. Ein rotes Unter-Todo bringt den ganzen Eintrag nach „Sehr dringend“. Mit dem Filter „erledigt“ oder „verpasst“ bleiben passende Unter-Todos auch eingeklappt sichtbar. Die Morgen-Benachrichtigung bleibt eine einfache Liste.
 - **Routinen (wiederkehrende Todos):** Lege im Notizordner eine Datei `Routinen.md` an. Jede Überschrift ist ein Rhythmus (`## täglich`, `## werktags`, `## wöchentlich Di, Do`, `## alle 2 Wochen Mo ab 16.11.2026`, `## monatlich 1., 15.`, `## jährlich 15.09.`), darunter stehen die Todos als `- [ ] Text` (mit Ampel und Tags). Merkweiser trägt sie am Fälligkeitstag mit `#wdh` in die Tagesdatei ein, unter dem Thema des Rhythmus, und setzt sie nach Ablauf der Frist auf verpasst. Unterstützt werden:
@@ -22,6 +23,7 @@ Alle sichtbaren Änderungen an Merkweiser stehen hier (Format: Keep a Changelog)
 
 ### Changed
 
+- **Abhaken, ⊘ und Stern reagieren sofort:** Die Zeile ändert sich direkt beim Tippen, ohne dass die Seite neu lädt. Gespeichert wird gebündelt, sobald du kurz nichts antippst, und sofort, wenn du den Tab wechselst, eine Seite öffnest, etwas anderes tust oder die App verlässt. Mehrere Änderungen in derselben Tagesdatei werden in einem Schritt gespeichert. Öffnest du direkt nach dem Abhaken „Notiz bearbeiten“, „Löschen“ oder „Notiz verschieben“, wird vorher gespeichert und der Dialog zeigt schon den neuen Stand.
 - **Kompaktere Todo-Zeilen:** Stern, ⊘, Verschieben und „Notiz öffnen“ sind kleiner und stehen enger nebeneinander, sodass mehr Platz für den Text bleibt.
 - **`- [-]` ist jetzt ein Todo** (verpasst). Bisher galt es als normaler Listenpunkt. Enter am Ende einer `[-]`-Zeile setzt die Liste mit einem offenen Todo fort; „Checkbox umschalten“ im Editor behandelt `[-]` wie ein abgehaktes Todo.
 - **Sync-Konflikte:** Unterscheiden sich zwei Fassungen nur im Häkchen, gilt automatisch **erledigt > verpasst > offen** (bisher nur „erledigt gewinnt“). Im Konfliktdialog wählst du je Todo zwischen ☑ erledigt, ⊘ verpasst und ☐ offen.
@@ -48,6 +50,7 @@ Alle sichtbaren Änderungen an Merkweiser stehen hier (Format: Keep a Changelog)
 
 ### Fixed
 
+- **Mehrere Todos schnell hintereinander abhaken oder priorisieren:** Bisher kam oft nur der erste Tipp an, weil nach jeder Änderung die ganze Seite neu geladen wurde. Ein zweiter Tipp auf denselben Stern schaltet jetzt zuverlässig weiter (gelb → rot). Nach eigenen Änderungen lädt die Seite auch einige Sekunden später nicht noch einmal neu.
 - Bei fehlender Hauptdatei stand „Hauptdatei fehlt: Hauptdatei fehlt“, und eine leere Konfliktversion wurde als „Beide Fassungen sind inhaltlich gleich“ angezeigt, ohne dass man den Fall wegklicken konnte.
 - Konflikte mit dem Hinweis „Entscheidung unterbrochen – bitte erneut entscheiden“ ließen sich nicht entscheiden: Jeder Knopf brach mit einem Fehler ab. Jetzt wird die Entscheidung normal angewendet.
 - Im Tab Todos erschien „Keine Todos.“ nie, auch wenn nichts passte.

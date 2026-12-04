@@ -29,9 +29,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from ..core.document import Document
 from ..core.edits import TodoChange, todo_text
 from ..core.inline import TodoStatus, Urgency, parse_list_item
 from ..core.patch import Target
+from .views import NoteRef
 
 if TYPE_CHECKING:
     from .notes_service import NotesService
@@ -63,12 +65,15 @@ class FlushReport:
         conflicted: Mindestens ein Schreibvorgang endete als Konfliktdatei.
         skipped: Nicht übernommene Änderungen mit Grund.
         errors: Fehlermeldungen je Datei.
+        applied: Geschriebene Änderungen (ursprüngliche Adresse, geschriebener
+            Zustand) für ``rebase_note_ref``.
     """
 
     written: int = 0
     conflicted: bool = False
     skipped: list[tuple[TodoChange, str]] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    applied: list[tuple[Target, TodoState]] = field(default_factory=list)
 
     def problems(self) -> list[str]:
         """Meldungen für die Oberfläche (leer = alles übernommen).
@@ -117,13 +122,12 @@ class PendingTodos:
             Bericht; ohne wartende Änderungen ein leerer.
         """
         entries, self._entries = self._entries, {}
-        by_file: dict[str, list[TodoChange]] = {}
-        for target, (first, wanted) in entries.items():
-            by_file.setdefault(target.relpath, []).append(TodoChange(
-                target, wanted.status if wanted.status is not first.status else None,
-                wanted.urgency if wanted.urgency != first.urgency else None))
+        by_file: dict[str, dict[Target, TodoState]] = {}
+        for target, (_first, wanted) in entries.items():
+            by_file.setdefault(target.relpath, {})[target] = wanted
         report = FlushReport()
-        for relpath, changes in by_file.items():
+        for relpath, wanted in by_file.items():
+            changes = [_change(target, entries[target][0], state) for target, state in wanted.items()]
             try:
                 written = service.set_todos(relpath, changes)
             except Exception as exc:  # eine Datei darf die anderen nicht aufhalten; sichtbar melden
@@ -132,9 +136,55 @@ class PendingTodos:
             report.written += 1
             report.conflicted |= written.result.state == "CONFLICTED"
             report.skipped.extend(written.skipped)
+            skipped = {change.target for change, _reason in written.skipped}
+            report.applied.extend((t, state) for t, state in wanted.items() if t not in skipped)
         if by_file:
             service.rescan()
         return report
+
+
+def _change(target: Target, first: TodoState, wanted: TodoState) -> TodoChange:
+    """Zielzustand als ``TodoChange``; nur Merkmale, die sich gegenüber dem Ursprung ändern.
+
+    Args:
+        target: Ursprüngliche Adresse.
+        first: Ursprünglicher Zustand.
+        wanted: Gewünschter Zustand.
+
+    Returns:
+        Die Änderung (``None`` für unveränderte Merkmale).
+    """
+    return TodoChange(target, wanted.status if wanted.status is not first.status else None,
+                      wanted.urgency if wanted.urgency != first.urgency else None)
+
+
+def rebase_note_ref(ref: NoteRef, applied: list[tuple[Target, TodoState]], doc: Document) -> NoteRef | None:
+    """Findet eine Notiz nach einem Flush wieder (W11: Dialog direkt nach dem Abhaken).
+
+    Status- und Ampel-Änderungen ersetzen nur einzelne Zeilen, die Notiz
+    steht also an derselben Stelle. Erwartet wird ihr alter Inhalt mit den
+    eigenen geschriebenen Änderungen (``written_target``, auch ein wieder
+    gelöster Haken). Stimmt der aktuelle Inhalt genau damit überein, entsteht
+    eine frische Adresse; sonst hat sich die Notiz anders geändert.
+
+    Args:
+        ref: Adresse vom Zeichenzeitpunkt.
+        applied: ``FlushReport.applied`` des Flushs.
+        doc: Aktuell gelesene Datei ``ref.relpath``.
+
+    Returns:
+        Die frische Adresse oder ``None`` (Notiz fremd geändert, verschoben, weg).
+    """
+    expected = list(ref.original)
+    for target, state in applied:
+        index = target.line_no - ref.first_line
+        if target.relpath == ref.relpath and 0 <= index < len(expected) and expected[index] == target.expected_text:
+            expected[index] = written_target(target, state).expected_text
+    lines = doc.source.lines[ref.first_line:ref.first_line + len(expected)]
+    current = tuple(line.text for line in lines)
+    if current != tuple(expected):
+        return None
+    return NoteRef(ref.relpath, doc.source.raw, current, "\n".join(current), ref.first_line)
 
 
 def written_target(target: Target, state: TodoState) -> Target:

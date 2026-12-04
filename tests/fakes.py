@@ -44,3 +44,25 @@ class FakeClock:
             seconds: Sprung in Sekunden (auch negativ).
         """
         self._now += timedelta(seconds=seconds)
+
+
+def attach_todo_queue(app) -> None:
+    """Gibt einer App-Attrappe ``queue_todo`` und ``fresh_note_ref`` wie ``MobileApp`` (W11).
+
+    Jede Todo-Änderung wird **sofort** geschrieben (ein Flush je Tipp), damit
+    Tests prüfen können, dass ein Tipp in der Datei ankommt. Das Bündeln und
+    die Pause prüfen die Tests mit der echten ``MobileApp``.
+
+    Args:
+        app: Attrappe mit ``service``.
+    """
+    from merkweiser.app.pending_todos import PendingTodos
+
+    pending = PendingTodos()
+
+    def queue_todo(target, original, wanted, _control) -> None:
+        pending.put(target, original, wanted)
+        pending.flush(app.service)
+
+    app.queue_todo = queue_todo
+    app.fresh_note_ref = lambda ref: ref

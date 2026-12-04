@@ -1227,3 +1227,29 @@ Nur die Anzeige ändert sich; Dateien bleiben unverändert.
 | P1 | Engere Symbole | erledigt |
 | P2 | `todo_tree`, `fold_view`, ↳ und Schalter in Notizkarten | erledigt |
 | P3 | Tab „Todos“ als Bäume, Kurzanleitung | erledigt |
+
+## W11 – Todos zügig abhaken: Zeile sofort, Schreiben gebündelt, billiges Badge (Planung 2026-12-04, freigegeben)
+
+### Context
+
+Abhaken, ⊘ und Stern schrieben pro Tipp synchron und bauten danach die ganze Seite mit neuen Controls neu. Tipps, die währenddessen kamen, zielten auf tote Control-IDs und gingen still verloren. Außerdem rechneten Stern und Text-Tipp mit dem Zustand vom Zeichenzeitpunkt, und der 5-s-Poll baute nach eigenen Schreibvorgängen noch einmal neu.
+
+### Verbindliche Nutzerentscheidungen (2026-12-04)
+
+1. **Sammeln + Flush:** Die Zeile ändert sich sofort. Gebündelt geschrieben wird nach einer Pause ohne Tipp, sofort bei Tabwechsel/Navigation, anderer Aktion und wenn die App in den Hintergrund geht.
+2. **Pause:** Standard 2 s, in den Einstellungen änderbar, mindestens 0,5 s.
+3. **Keine** zusätzliche „wird gespeichert“-Anzeige.
+4. **Notiz-Dialoge direkt nach dem Abhaken:** erst speichern, dann mit frischem Stand öffnen. Eigene Haken, auch wieder gelöste, sind kein Hinderungsgrund.
+5. **Badge-Kosten** (3× alle Ops lesen je Neuzeichnen) werden in diesem Umbau mit erledigt.
+
+### Schritte
+
+| Schritt | Inhalt | Stand |
+|---|---|---|
+| P1 | Core: `edits.todo_text`/`set_todos` (mehrere Todos, ein Edit, Überspringen mit Grund); `expire_lines` entfällt | erledigt |
+| P2 | `NotesService.set_todos` (ersetzt `set_status`/`set_urgency`); eigene Schreibvorgänge beim Poll quittiert | erledigt |
+| P3 | `app/pending_todos.py` (Warteschlange, Flush je Datei), `Settings.flush_seconds` | erledigt |
+| P4 | `todo_line` malt sich selbst neu, `MobileApp`-Flush-Regeln, Notiz-Dialoge mit frischem Stand, Einstellungsfeld | erledigt |
+| P5 | Badge: messen (synthetischer Vault), `OpStore.read` mit Stat-Memo | offen |
+
+GRENZE(flush): Wird die App innerhalb der Pause hart beendet, ohne dass Android einen Wechsel in den Hintergrund meldet, gehen die wartenden Tipps verloren.

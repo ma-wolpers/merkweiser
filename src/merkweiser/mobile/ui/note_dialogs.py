@@ -42,10 +42,14 @@ def note_actions(app: "MobileApp", ref: NoteRef, extra: Sequence[ft.Control] = (
         Eine rechtsbündige Zeile mit den Symbolknöpfen.
     """
     async def edit(_e) -> None:
-        app.page.show_dialog(_edit_dialog(app, ref))
+        fresh = app.fresh_note_ref(ref)  # W11: Wartendes zuerst schreiben, Dialog mit frischem Text
+        if fresh is not None:
+            app.page.show_dialog(_edit_dialog(app, fresh))
 
     async def delete(_e) -> None:
-        app.page.show_dialog(_delete_dialog(app, ref))
+        fresh = app.fresh_note_ref(ref)
+        if fresh is not None:
+            app.page.show_dialog(_delete_dialog(app, fresh))
 
     return ft.Row([*extra, ft.IconButton(icon=ft.Icons.EDIT, on_click=edit, tooltip="Notiz bearbeiten"),
                    ft.IconButton(icon=ft.Icons.DELETE_OUTLINE, on_click=delete, tooltip="Notiz löschen")],

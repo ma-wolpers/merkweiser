@@ -2,7 +2,35 @@
 
 Verlauf aller relevanten Änderungen, auch interner. Neueste Einträge oben.
 
-## 2026-12-04 – W11 P3: Warteschlange `PendingTodos`, Einstellung `flush_seconds`
+## 2026-12-04 – W11 P4: Zeile sofort, Flush-Timer, Notiz-Dialoge mit frischem Stand
+
+- **`note_view.todo_line`:**
+  - hält den angezeigten Zustand selbst und setzt bei jedem Tipp über `paint` die Eigenschaften der bestehenden Controls neu;
+  - ruft `app.queue_todo` statt `act`. Es entstehen keine neuen Controls mehr, die Klick-Adressen bleiben also gültig; genau daran gingen vorher Tipps verloren (Flet 0.86.5 verwirft Ereignisse für entfernte Control-IDs mit `logger.debug`).
+  - `urgency_bar` nutzt das neue `paint_urgency_bar`.
+- **`MobileApp`:**
+  - `pending`, `flush_timer` (zweiter `Ticker`, Debounce), `queue_todo`, `_flush`;
+  - Flush in `render`, `act`, `open_vault` und bei HIDE/PAUSE/DETACH;
+  - `_poll_once` wartet, solange etwas offen ist;
+  - `fresh_note_ref` für Notiz-Dialoge;
+  - `act` nutzt `CONFLICT_MESSAGE`.
+- **`Ticker.forget`:** Der Flush-Task ruft `render` → `_flush` → `flush_timer.stop()`. Ohne `forget` bräche der Task sich dabei selbst ab.
+- **Notiz-Dialoge kurz nach dem Abhaken** (Nutzerentscheidung 2026-12-04):
+  - Bearbeiten, Löschen und Notiz verschieben flushen zuerst und öffnen mit frischer Adresse (`rebase_note_ref`, `NoteRef.first_line`).
+  - Ohne das hätte Speichern im Editor eine Konfliktdatei erzeugt, weil der Editor noch den alten Text zeigt.
+  - Eigene Änderungen einschließlich wieder gelöster Haken zählen nicht als fremd.
+- **`Settings.flush_seconds`:** mindestens 0,5 s (Nutzerentscheidung 2026-12-04). Bei 0 würde nach jedem Tipp geschrieben und neu gezeichnet, was das alte Problem zurückbrächte.
+- **Einstellungsfeld „Speichern nach Pause (Sekunden)“:** gemeinsame Zahl-Prüfung `tabs._seconds` für beide Sekundenfelder.
+- **Flet-Annahmen geprüft (0.86.5):**
+  - `Control.update()` wirft ohne Seite, deshalb läuft das Anzeigen über `app.queue_todo(…, control)`;
+  - `page.run_task` liefert ein `concurrent.futures.Future`, dessen `cancel()` den Task abbricht;
+  - `Text.style`/`Text.color`/`Container.border` sind `Optional` und dürfen auf `None` zurückgesetzt werden.
+- **Tests:**
+  - neu `tests/mobile/test_batched_todos.py` mit echter `MobileApp`: drei schnelle Haken → kein Neuzeichnen, ein Schreibvorgang nach der Pause; Stern zweimal → Rot; Haken hin und zurück → nichts; Tabwechsel und HIDE flushen; Poll wartet; kein Neuzeichnen nach eigenem Flush; Editor zeigt `[x]`; fremd geänderte Notiz → Hinweis statt Dialog; Einstellungsfeld.
+  - `rebase_note_ref` in `test_pending_todos`.
+  - Attrappen bekommen `tests.fakes.attach_todo_queue` (ein Flush je Tipp).
+
+ Warteschlange `PendingTodos`, Einstellung `flush_seconds`
 
 - **Neu `app/pending_todos.py`:**
   - Sammelt die gewünschten Zustände je ursprünglicher Adresse; der Ursprung bleibt der zuerst gemeldete.

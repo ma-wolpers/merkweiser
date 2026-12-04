@@ -42,7 +42,9 @@ class Settings:
         routine_preview_days: Wie viele Tage voraus kommende Routinen im Tab
             „Todos“ unter „Zukünftig“ erscheinen (1–31, Standard 7; W9).
         flush_seconds: Pause nach dem letzten Abhaken bzw. Ampel-Tipp, bevor
-            gebündelt geschrieben und neu gezeichnet wird (0–10, Standard 2; W11).
+            gebündelt geschrieben und neu gezeichnet wird (0,5–10, Standard 2; W11).
+            Kein 0: Nach jedem Schreiben muss neu gezeichnet werden, das
+            würde wieder Tipps verschlucken.
     """
 
     vault: str | None = None
@@ -93,8 +95,8 @@ class Settings:
             raise ValueError("Vorplanung: 1 bis 30 Tage")
         if not 1 <= self.routine_preview_days <= 31:
             raise ValueError("Vorschau der Routinen: 1 bis 31 Tage")
-        if not 0 <= self.flush_seconds <= 10:
-            raise ValueError("Speichern nach Pause: 0 bis 10 Sekunden")
+        if not 0.5 <= self.flush_seconds <= 10:
+            raise ValueError("Speichern nach Pause: 0,5 bis 10 Sekunden")
         return self
 
 

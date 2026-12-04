@@ -134,7 +134,9 @@ def note_page(app: "MobileApp", arg: str) -> list[ft.Control]:
 
     def extra(ref) -> list[ft.Control]:
         async def move(_e) -> None:
-            show_note_move_dialog(app, ref, after=app.go_back)
+            fresh = app.fresh_note_ref(ref)  # W11: Wartendes zuerst schreiben
+            if fresh is not None:
+                show_note_move_dialog(app, fresh, after=app.go_back)
         return [ft.IconButton(icon=ft.Icons.EVENT, on_click=move, tooltip="Notiz verschieben")]
 
     card = note_card(app, target.relpath, doc, note, date_button(app, day) if day else None, extra)

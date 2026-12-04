@@ -12,7 +12,7 @@ from merkweiser.app.notes_service import NotesService  # noqa: E402
 from merkweiser.app.settings import Settings  # noqa: E402
 from merkweiser.mobile.ui import tabs  # noqa: E402
 from merkweiser.mobile.ui.style import URGENCY_STYLE  # noqa: E402
-from tests.fakes import FakeClock  # noqa: E402
+from tests.fakes import FakeClock, attach_todo_queue  # noqa: E402
 from tests.mobile.test_mobile_tabs import _walk_all  # noqa: E402
 
 
@@ -27,8 +27,10 @@ def fake(tmp_path: Path, files: dict[str, str]) -> SimpleNamespace:
     async def act(action):
         return action(service)
 
-    return SimpleNamespace(service=service, settings=service.settings, act=act, say=lambda _m: None,
-                           render=lambda: None, day=service.clock.today())
+    app = SimpleNamespace(service=service, settings=service.settings, act=act, say=lambda _m: None,
+                          render=lambda: None, day=service.clock.today())
+    attach_todo_queue(app)
+    return app
 
 
 def star(controls) -> ft.IconButton:

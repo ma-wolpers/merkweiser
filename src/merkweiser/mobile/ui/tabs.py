@@ -267,20 +267,22 @@ def hub_entries(app: "MobileApp") -> list[ft.Control]:
 
 
 def settings_view(app: "MobileApp") -> list[ft.Control]:
-    """Einstellungen: Unterseiten (Konflikte …), Ordner, Projekt-Präfix, Prüfintervall, Einrückbreite."""
+    """Einstellungen: Unterseiten (Konflikte …), Ordner, Projekt-Präfix, Prüfintervall, Speichern nach Pause, Einrückbreite."""
     prefix = ft.TextField(label="Projekt-Präfix", value=app.settings.project_prefix)
     poll = ft.TextField(label="Prüfintervall (Sekunden)", value=str(app.settings.poll_seconds))
+    flush = ft.TextField(label="Speichern nach Pause (Sekunden)", value=str(app.settings.flush_seconds))
     width = ft.Dropdown(label="Einrückung im Editor", value=str(app.settings.indent_width), options=[
         ft.DropdownOption(key=str(w), text=f"{w} Leerzeichen") for w in INDENT_WIDTHS])
 
     async def save(_e) -> None:
-        try:
-            seconds = float((poll.value or "5").replace(",", "."))
-        except ValueError:
-            app.say("Prüfintervall muss eine Zahl sein.")
+        seconds = _seconds(poll.value, app.settings.poll_seconds)
+        pause = _seconds(flush.value, app.settings.flush_seconds)
+        if seconds is None or pause is None:
+            app.say(("Prüfintervall" if seconds is None else "Speichern nach Pause") + " muss eine Zahl sein.")
             app.render()
             return
         await app.save_settings(replace(app.settings, project_prefix=(prefix.value or "").strip(), poll_seconds=seconds,
+                                        flush_seconds=pause,
                                         indent_width=int(width.value or app.settings.indent_width)))
 
     async def change_folder(_e) -> None:
@@ -294,8 +296,24 @@ def settings_view(app: "MobileApp") -> list[ft.Control]:
     guarantee = f"Schreibgarantie: {app.service.write_guarantee} ({app.service.fs.install_mode})" if app.service else ""
     return [*hub_entries(app), ft.Text(f"Notizordner: {app.settings.vault}"), ft.Text(guarantee, size=12),
             ft.Button("Ordner wechseln", on_click=change_folder),
-            prefix, poll, width, ft.Button("Speichern", on_click=save), ft.Divider(),
+            prefix, poll, flush, width, ft.Button("Speichern", on_click=save), ft.Divider(),
             ft.Text("Diagnosebericht: Zustand der App als Textdatei, ohne Notizinhalte. "
                     "Leeres Feld = Ordner auswählen.", size=12),
             report_dir, ft.Button("Diagnosebericht speichern", on_click=save_report),
             ft.Text(f"Heute: {date.today().isoformat()}", size=11)]
+
+
+def _seconds(value: str | None, current: float) -> float | None:
+    """Liest ein Sekundenfeld (Komma oder Punkt; leer = bisheriger Wert); einzige Stelle für beide Felder.
+
+    Args:
+        value: Eingabe.
+        current: Bisheriger Wert.
+
+    Returns:
+        Die Zahl oder ``None``, wenn die Eingabe keine Zahl ist (Bereiche prüft ``Settings.validated``).
+    """
+    try:
+        return float((value or str(current)).replace(",", "."))
+    except ValueError:
+        return None

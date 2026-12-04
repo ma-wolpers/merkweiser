@@ -13,7 +13,7 @@ ft = pytest.importorskip("flet")
 from merkweiser.app.notes_service import NotesService  # noqa: E402
 from merkweiser.app.settings import Settings  # noqa: E402
 from merkweiser.mobile.ui import conflict_view, tabs  # noqa: E402
-from tests.fakes import FakeClock  # noqa: E402
+from tests.fakes import FakeClock, attach_todo_queue  # noqa: E402
 
 
 class FakeAccess:
@@ -39,8 +39,10 @@ def app(tmp_path: Path) -> SimpleNamespace:
     settings = Settings(vault=str(root))
     service = NotesService(root, tmp_path / "app", settings, FakeClock())
     service.start()
-    return SimpleNamespace(service=service, settings=settings, access=FakeAccess(), say=lambda _m: None,
+    fake = SimpleNamespace(service=service, settings=settings, access=FakeAccess(), say=lambda _m: None,
                            render=lambda: None, show_setup=lambda: None, day=service.clock.today())
+    attach_todo_queue(fake)
+    return fake
 
 
 @pytest.mark.parametrize("builder", [tabs.day_view, tabs.todos_view, tabs.search_view, conflict_view.conflicts_view,

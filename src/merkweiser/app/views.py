@@ -256,12 +256,16 @@ class NoteRef:
             eventuellen Konfliktdatei in ``NotesService.replace_note_text``).
         original: Inhaltszeilen der Notiz beim Öffnen (Adresse statt ID).
         text: Notiztext für den Editor (Zeilen mit ``\n`` verbunden).
+        first_line: Zeilenindex der ersten Inhaltszeile in ``planned_raw``
+            (W11: zum Wiederfinden nach eigenen Todo-Änderungen,
+            ``pending_todos.rebase_note_ref``).
     """
 
     relpath: str
     planned_raw: bytes
     original: tuple[str, ...]
     text: str
+    first_line: int
 
 
 def note_ref(relpath: str, doc: Document, note: ParsedNote) -> NoteRef | None:
@@ -279,7 +283,7 @@ def note_ref(relpath: str, doc: Document, note: ParsedNote) -> NoteRef | None:
     if content is None:
         return None
     original = tuple(line.text for line in doc.source.lines[content.start:content.end])
-    return NoteRef(relpath, doc.source.raw, original, "\n".join(original))
+    return NoteRef(relpath, doc.source.raw, original, "\n".join(original), content.start)
 
 
 @dataclass(frozen=True)

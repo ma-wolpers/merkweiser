@@ -20,16 +20,17 @@ sind fett in der Primärfarbe und öffnen per Tipp die Tag-Seite
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import flet as ft
 
 from ...app.ordering import urgent_first
+from ...app.pending_todos import TodoState, written_target
 from ...app.tag_spans import text_parts
 from ...app.todo_tree import OPEN_ONLY, Fold, fold_key, fold_rows, hidden
 from ...app.views import NoteRef, Row, next_urgency, note_ref, note_rows
 from ...core.document import Document, ParsedNote
-from ...core.edits import TodoChange
 from ...core.inline import TodoStatus, Urgency, strip_urgency
 from .note_dialogs import note_actions
 from .tag_dialog import show_move_flow
@@ -177,8 +178,8 @@ def todo_line(app: "MobileApp", text: str, status: TodoStatus, urgency: Urgency,
     """Todo mit Checkbox, antippbarem Text und Schnellaktionen (Ampel-Stern, verpasst, verschieben).
 
     Der Stern zeigt die Stufe (farblos, gelb, rot; ``style.URGENCY_STYLE``) und
-    schaltet beim Tippen zur nächsten (``views.next_urgency``); geschrieben wird
-    der Zielzustand. Offene gelbe bzw. rote Todos haben links eine farbige Leiste.
+    schaltet beim Tippen zur nächsten (``views.next_urgency``). Offene gelbe
+    bzw. rote Todos haben links eine farbige Leiste.
 
     W9: Der ⊘-Knopf neben dem Stern schaltet zwischen verpasst und offen
     (von erledigt aus: verpasst). Die Checkbox kennt nur erledigt/offen; ein
@@ -186,50 +187,69 @@ def todo_line(app: "MobileApp", text: str, status: TodoStatus, urgency: Urgency,
     erledigtes wieder. Verpasste Todos sind durchgestrichen und blass
     (``style.MISSED_TEXT``, ``EXPLANATION``) und haben keine Ampel-Leiste.
 
+    W11: Die Zeile hält ihren **angezeigten** Zustand selbst. Ein Tipp ändert
+    ihn, ``paint`` setzt die Eigenschaften der **bestehenden** Controls neu
+    (keine neuen Controls, die Klick-Adressen bleiben gültig), und
+    ``app.queue_todo`` zeigt die Zeile an und legt den Zielzustand in die
+    Warteschlange; geschrieben wird gebündelt nach einer Pause. Folge-Tipps
+    rechnen mit dem angezeigten Zustand. Verschieben zeichnet zuerst neu (das
+    schreibt Wartendes) und arbeitet dann mit der Adresse nach dem Schreiben
+    (``pending_todos.written_target``).
+
     Args:
         app: Die laufende App.
         text: Inhalt ohne Checkbox (Markierung wird für die Anzeige entfernt).
-        status: Todo-Zustand (``OPEN``, ``DONE`` oder ``MISSED``).
-        urgency: Angezeigte Dringlichkeitsstufe.
-        target: Adresse des Todos.
+        status: Todo-Zustand laut Datei (``OPEN``, ``DONE`` oder ``MISSED``).
+        urgency: Dringlichkeitsstufe laut Datei.
+        target: Adresse des Todos (vom Zeichenzeitpunkt).
         open_note: Nur im Tab „Todos“: öffnet die Unterseite mit der ganzen Notiz
             (zusätzlicher Knopf rechts, W7).
 
     Returns:
         Eine Zeile mit Markerspalte, Text und den Symbolknöpfen.
     """
-    missed = status is TodoStatus.MISSED
+    original = TodoState(status, urgency)
+    shown = [original]  # angezeigter Zustand; Liste, damit die Handler ihn ersetzen können
 
-    async def set_status(value: TodoStatus) -> None:
-        await app.act(lambda s: s.set_todos(target.relpath, [TodoChange(target, status=value)]))
+    async def change(**wanted) -> None:
+        shown[0] = replace(shown[0], **wanted)
+        paint()
+        app.queue_todo(target, original, shown[0], bar)
 
     async def toggle(e) -> None:
-        await set_status(TodoStatus.DONE if e.control.value else TodoStatus.OPEN)
+        await change(status=TodoStatus.DONE if e.control.value else TodoStatus.OPEN)
 
     async def tap(_e) -> None:
-        await set_status(TodoStatus.OPEN if status is TodoStatus.DONE else TodoStatus.DONE)
+        await change(status=TodoStatus.OPEN if shown[0].status is TodoStatus.DONE else TodoStatus.DONE)
 
     async def miss(_e) -> None:
-        await set_status(TodoStatus.OPEN if missed else TodoStatus.MISSED)
+        await change(status=TodoStatus.OPEN if shown[0].status is TodoStatus.MISSED else TodoStatus.MISSED)
 
     async def cycle(_e) -> None:
-        await app.act(lambda s: s.set_todos(target.relpath, [TodoChange(target, urgency=next_urgency(urgency))]))
+        await change(urgency=next_urgency(shown[0].urgency))
 
     async def move(_e) -> None:
-        await show_move_flow(app, target)
+        app.render()  # schreibt Wartendes (auch dieser Zeile) und zeichnet mit frischen Adressen
+        await show_move_flow(app, written_target(target, shown[0]))
 
-    icon, color, tooltip = URGENCY_STYLE[int(urgency)]
-    miss_icon, miss_color, miss_tip = MISSED_STYLE[missed]
-    checkbox = ft.Checkbox(value=status is TodoStatus.DONE, on_change=toggle, visual_density=ft.VisualDensity.COMPACT)
-    label = rich_text(app, strip_urgency(text), style=MISSED_TEXT, color=EXPLANATION) if missed \
-        else rich_text(app, strip_urgency(text))
-    line = marked(checkbox, ft.GestureDetector(content=label, on_tap=tap), [
-        action_button(icon, cycle, tooltip, color),
-        action_button(miss_icon, miss, miss_tip, miss_color),
-        action_button(ft.Icons.EVENT, move, "verschieben …"),
+    def paint() -> None:
+        state = shown[0]
+        missed = state.status is TodoStatus.MISSED
+        checkbox.value = state.status is TodoStatus.DONE
+        label.style, label.color = (MISSED_TEXT, EXPLANATION) if missed else (None, None)
+        star.icon, star.icon_color, star.tooltip = URGENCY_STYLE[int(state.urgency)]
+        miss_button.icon, miss_button.icon_color, miss_button.tooltip = MISSED_STYLE[missed]
+        paint_urgency_bar(bar, state.urgency, state.status is TodoStatus.OPEN)
+
+    checkbox = ft.Checkbox(on_change=toggle, visual_density=ft.VisualDensity.COMPACT)
+    label = rich_text(app, strip_urgency(text))
+    star, miss_button = action_button(ft.Icons.STAR_BORDER, cycle, ""), action_button(ft.Icons.BLOCK, miss, "")
+    bar = ft.Container(content=marked(checkbox, ft.GestureDetector(content=label, on_tap=tap), [
+        star, miss_button, action_button(ft.Icons.EVENT, move, "verschieben …"),
         *([action_button(ft.Icons.ARTICLE_OUTLINED, lambda _e: open_note(), "Notiz öffnen")] if open_note else []),
-    ])
-    return urgency_bar(line, urgency, status is TodoStatus.OPEN)
+    ]))
+    paint()
+    return bar
 
 
 def action_button(icon, on_click, tooltip: str, color=None) -> ft.IconButton:
@@ -253,7 +273,7 @@ def action_button(icon, on_click, tooltip: str, color=None) -> ft.IconButton:
 
 
 def urgency_bar(content: ft.Control, urgency: Urgency, is_open: bool) -> ft.Container:
-    """Farbige Leiste links an offenen gelben bzw. roten Todos (einzige Stelle; auch für Vorschauzeilen, W9).
+    """Farbige Leiste links an offenen gelben bzw. roten Todos (auch für Vorschauzeilen, W9).
 
     Args:
         content: Die Todo-Zeile.
@@ -263,8 +283,21 @@ def urgency_bar(content: ft.Control, urgency: Urgency, is_open: bool) -> ft.Cont
     Returns:
         Container um ``content``, mit Leiste in der Farbe aus ``style.URGENCY_STYLE``.
     """
+    bar = ft.Container(content=content)
+    paint_urgency_bar(bar, urgency, is_open)
+    return bar
+
+
+def paint_urgency_bar(bar: ft.Container, urgency: Urgency, is_open: bool) -> None:
+    """Setzt die Ampel-Leiste eines bestehenden Containers (einzige Stelle; W11 auch nach einem Tipp).
+
+    Args:
+        bar: Container um die Todo-Zeile.
+        urgency: Dringlichkeitsstufe.
+        is_open: Nur offene Todos bekommen eine Leiste; sonst wird sie entfernt.
+    """
     color = URGENCY_STYLE[int(urgency)][1] if urgency and is_open else None
-    return ft.Container(content=content, border=ft.Border.only(left=ft.BorderSide(URGENCY_BAR, color)) if color else None)
+    bar.border = ft.Border.only(left=ft.BorderSide(URGENCY_BAR, color)) if color else None
 
 
 def rich_text(app: "MobileApp", text: str, **style) -> ft.Text:

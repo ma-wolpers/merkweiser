@@ -83,9 +83,27 @@ def test_written_target_matches_what_set_todos_writes() -> None:
     assert written_target(Target("x.md", 0, "Thema"), DONE) == Target("x.md", 0, "Thema")
 
 
-@pytest.mark.parametrize("seconds", [-0.5, 10.5])
+@pytest.mark.parametrize("seconds", [0, 0.4, 10.5])
 def test_flush_seconds_setting_is_validated(seconds: float) -> None:
-    """``flush_seconds``: 0 bis 10, Standard 2."""
-    assert Settings().flush_seconds == 2.0 and Settings(flush_seconds=0).validated() and Settings(flush_seconds=10)
+    """``flush_seconds``: 0,5 bis 10, Standard 2 (kein 0: nach jedem Schreiben wird neu gezeichnet)."""
+    assert Settings().flush_seconds == 2.0 and Settings(flush_seconds=0.5).validated() and Settings(flush_seconds=10)
     with pytest.raises(ValueError):
         Settings(flush_seconds=seconds).validated()
+
+
+def test_rebase_note_ref_accepts_own_ticks_and_unticks_only() -> None:
+    """Eigene Haken (auch ein wieder gelöster) → frische Adresse; jede andere Änderung → ``None``."""
+    from merkweiser.app.pending_todos import rebase_note_ref
+    from merkweiser.app.views import note_ref
+    from merkweiser.core.document import parse_document
+
+    before = parse_document(b"Thema\n- [ ] a\n- [x] b\n\nAndere\n- [ ] c\n")
+    ref = note_ref("x.md", before, before.notes[0])
+    applied = [(Target("x.md", 1, "- [ ] a"), DONE), (Target("x.md", 2, "- [x] b"), OPEN),
+               (Target("x.md", 5, "- [ ] c"), DONE)]
+    after = parse_document(b"Thema\n- [x] a\n- [ ] b\n\nAndere\n- [x] c\n")
+    fresh = rebase_note_ref(ref, applied, after)
+    assert fresh is not None and fresh.text == "Thema\n- [x] a\n- [ ] b" and fresh.planned_raw == after.source.raw
+    assert fresh.first_line == ref.first_line
+    assert rebase_note_ref(ref, applied, parse_document(b"Thema\n- [x] a\n- [ ] b fremd\n")) is None
+    assert rebase_note_ref(ref, applied, parse_document(b"Neu\n\nThema\n- [x] a\n- [ ] b\n")) is None
