@@ -10,7 +10,8 @@ bei fremden Änderungen auf neuem Stand einfach erneut plant.
   und nach einem Abbruch zwischen Tagesdatei und Merkpunkt.
 * ``plan_day``: fehlende Instanzen unter ihr Thema schreiben (Verschiebe-Regel
   ``move_plan.insert_under_topic``).
-* ``expire_lines``: abgelaufene Instanzen auf verpasst setzen (``edits.set_status``).
+
+Abgelaufene Instanzen setzt ``routine_service`` mit ``edits.set_todos`` auf verpasst.
 """
 
 from __future__ import annotations
@@ -18,10 +19,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from .document import Document, parse_document
-from .edits import NotATodoError, set_status
-from .inline import TodoStatus
 from .move_plan import insert_under_topic
-from .patch import StaleTargetError, Target
 from .routines import instance_key
 from .topics import topic_key, topic_notes
 
@@ -79,22 +77,4 @@ def plan_day(doc: Document, entries: Sequence[tuple[str, str, str]]) -> bytes:
     for topic in topics:
         lines = tuple(line for t, _body, line in todo if t == topic)
         doc = parse_document(insert_under_topic(doc, topic, lines))
-    return doc.source.to_bytes()
-
-
-def expire_lines(doc: Document, targets: Sequence[Target]) -> bytes:
-    """Setzt die Zielzeilen auf verpasst; inzwischen veränderte Ziele werden übersprungen.
-
-    Args:
-        doc: Frisch gelesene Tagesdatei.
-        targets: Offene ``#wdh``-Todos, deren Frist abgelaufen ist.
-
-    Returns:
-        Neue Bytes (nur Statuszeichen geändert).
-    """
-    for target in targets:
-        try:
-            doc = parse_document(set_status(doc, target, TodoStatus.MISSED))
-        except (StaleTargetError, NotATodoError):
-            continue
     return doc.source.to_bytes()

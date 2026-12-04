@@ -28,11 +28,12 @@ from datetime import date, timedelta
 from typing import TYPE_CHECKING, Callable
 
 from ..core.document import Document, parse_document
+from ..core.edits import TodoChange, set_todos
 from ..core.frontmatter import set_keys
 from ..core.inline import TodoStatus, parse_list_item
 from ..core.patch import StaleTargetError, Target
 from ..core.query import Filter, StatusFilter
-from ..core.routine_days import expire_lines, missing, plan_day
+from ..core.routine_days import missing, plan_day
 from ..core.conflict_files import create_own_conflict
 from ..core.routine_edit import add_pause, add_rule, delete_line, delete_rule, replace_all, update_rule
 from ..core.routines import (DEFAULT_TEXT, ROUTINES_FILE, UNTIL_KEY, WDH_TAG, Occurrence, RoutineFile, expiry_for,
@@ -343,7 +344,8 @@ def _expire(service: "NotesService", rf: RoutineFile | None, today: date, report
             due[hit.relpath].append(Target(hit.relpath, hit.line_no, hit.text))
     for relpath, targets in due.items():
         run_step(service.writer, None, relpath, service.settings.project_prefix,
-                 lambda doc, _raw, targets=targets: expire_lines(doc, targets))
+                 lambda doc, _raw, targets=targets: set_todos(
+                     doc, [TodoChange(t, status=TodoStatus.MISSED) for t in targets]).data)
         service.cache.forget(relpath)
         report.expired += len(targets)
     if due:

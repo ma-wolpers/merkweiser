@@ -17,12 +17,14 @@ nach einer fremden Änderung in die falsche Richtung kippen.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
+from dataclasses import dataclass
 
 from .document import Document, ParsedNote
 from .inline import (MARK, RED_MARK, STATUS_CHAR, ListItem, TodoStatus, Urgency, find_tags, leading_whitespace,
                      parse_list_item, project_name, urgency, urgency_span)
 from .outline import Node
-from .patch import LineEdit, Target, apply_edits, resolve_line
+from .patch import LineEdit, StaleTargetError, Target, apply_edits, resolve_line
 
 _PROJECT_NAME_RE = re.compile(r"^[\w\-]+(?:/[\w\-]+)*$")
 
@@ -53,16 +55,7 @@ def set_status(doc: Document, target: Target, status: TodoStatus) -> bytes:
         StaleTargetError: Ziel nicht eindeutig auffindbar.
         NotATodoError: Zeile ist kein Todo.
     """
-    if not status.is_todo:
-        raise ValueError(f"kein Todo-Zustand: {status.value}")
-    line_no, item = _todo_at(doc, target)
-    if item.status is status:
-        return doc.source.to_bytes()
-    text = doc.line_text(line_no)
-    col = item.status_col
-    assert col is not None
-    new_text = text[:col] + STATUS_CHAR[status] + text[col + 1:]
-    return apply_edits(doc.source, [LineEdit(line_no, line_no + 1, (new_text,))])
+    return _set_one(doc, target, status, None)
 
 
 def set_urgency(doc: Document, target: Target, level: Urgency) -> bytes:
@@ -93,12 +86,147 @@ def set_urgency(doc: Document, target: Target, level: Urgency) -> bytes:
         ValueError: Der Inhalt ist leer bzw. enthält selbst ``==`` (die
             Markierung würde dort enden und später Text zerschneiden).
     """
+    return _set_one(doc, target, None, level)
+
+
+@dataclass(frozen=True)
+class TodoChange:
+    """Gewünschter Zielzustand eines Todos (``None`` = dieses Merkmal nicht ändern).
+
+    Attributes:
+        target: Zeile des Todos (Adresse vom Zeichenzeitpunkt).
+        status: ``OPEN``, ``DONE``, ``MISSED`` oder ``None``.
+        urgency: Ampel-Stufe oder ``None``.
+    """
+
+    target: Target
+    status: TodoStatus | None = None
+    urgency: Urgency | None = None
+
+
+@dataclass(frozen=True)
+class TodoEdit:
+    """Ergebnis von ``set_todos``.
+
+    Attributes:
+        data: Neue Bytes (unverändert, wenn nichts zu tun war).
+        skipped: Nicht übernommene Änderungen mit Grund (Ziel veraltet, kein
+            Todo, Ampel nicht möglich).
+    """
+
+    data: bytes
+    skipped: tuple[tuple[TodoChange, str], ...] = ()
+
+
+def set_todos(doc: Document, changes: Sequence[TodoChange]) -> TodoEdit:
+    """Setzt Zielzustände mehrerer Todos einer Datei in **einem** Edit (W11).
+
+    Alle Ziele werden auf demselben Dokument aufgelöst; je Todo entsteht genau
+    eine ``LineEdit`` (Status und Ampel zusammen, ``todo_text``). Anders als
+    die Einzel-Operationen bricht ein einzelnes unpassendes Ziel nicht alles
+    ab: Es landet mit Grund in ``skipped``, der Rest wird geschrieben. Zwei
+    Änderungen, die auf dieselbe Zeile fallen, sind ein Widerspruch; die
+    spätere wird übersprungen. Wird bei fremder Änderung einfach neu aufgerufen
+    (``step_ops.run_step``).
+
+    Args:
+        doc: Frisch gelesenes Dokument.
+        changes: Zielzustände; die Reihenfolge entscheidet nur bei Kollisionen.
+
+    Returns:
+        Neue Bytes und übersprungene Änderungen.
+    """
+    edits: dict[int, LineEdit] = {}
+    skipped: list[tuple[TodoChange, str]] = []
+    for change in changes:
+        try:
+            edit = _todo_line_edit(doc, change.target, change.status, change.urgency)
+        except (StaleTargetError, ValueError) as exc:  # NotATodoError ist ein ValueError
+            skipped.append((change, str(exc)))
+            continue
+        if edit is None:
+            continue
+        if edit.start in edits:
+            skipped.append((change, "dieselbe Zeile wurde schon geändert"))
+            continue
+        edits[edit.start] = edit
+    data = apply_edits(doc.source, [edits[k] for k in sorted(edits)]) if edits else doc.source.to_bytes()
+    return TodoEdit(data, tuple(skipped))
+
+
+def todo_text(line: str, item: ListItem, status: TodoStatus | None = None, level: Urgency | None = None) -> str:
+    """Wendet Zielzustand und Ampel-Stufe auf eine Todo-Zeile an (reiner Textkern, W11).
+
+    Einzige Stelle, die Statuszeichen (``inline.STATUS_CHAR``) und Ampel
+    (``with_urgency``) auf eine Zeile anwendet: ``set_status``,
+    ``set_urgency``, ``set_todos`` und die Oberfläche (aktuelle Adresse einer
+    geänderten Zeile) nutzen sie. Das Statuszeichen hat immer ein Zeichen,
+    ``item.body_start`` bleibt also gültig. Ein ``[X]`` bleibt bei „erledigt“.
+
+    Args:
+        line: Zeile, wie sie in der Datei steht.
+        item: ``parse_list_item(line)`` (muss ein Todo sein).
+        status: Gewünschter Zustand oder ``None``.
+        level: Gewünschte Ampel-Stufe oder ``None``.
+
+    Returns:
+        Die neue Zeile (unverändert, wenn alles schon stimmt).
+
+    Raises:
+        ValueError: ``status`` ist kein Todo-Zustand bzw. die Ampel ist für
+            diesen Inhalt nicht möglich (``with_urgency``).
+    """
+    if status is not None and item.status is not status:
+        if not status.is_todo:
+            raise ValueError(f"kein Todo-Zustand: {status.value}")
+        col = item.status_col
+        assert col is not None
+        line = line[:col] + STATUS_CHAR[status] + line[col + 1:]
+    if level is not None and item.urgency != level:
+        line = line[:item.body_start] + with_urgency(line[item.body_start:], level)
+    return line
+
+
+def _todo_line_edit(doc: Document, target: Target, status: TodoStatus | None,
+                    level: Urgency | None) -> LineEdit | None:
+    """Plant die Änderung einer Todo-Zeile (gemeinsamer Kern aller Todo-Zustands-Edits).
+
+    Args:
+        doc: Aktuelles Dokument.
+        target: Zeile des Todos.
+        status: Gewünschter Zustand oder ``None``.
+        level: Gewünschte Ampel-Stufe oder ``None``.
+
+    Returns:
+        Die Zeilenänderung oder ``None``, wenn alles schon stimmt.
+
+    Raises:
+        StaleTargetError: Ziel nicht eindeutig auffindbar.
+        NotATodoError: kein Todo.
+        ValueError: ungültiger Zustand bzw. Ampel nicht möglich.
+    """
+    if status is not None and not status.is_todo:
+        raise ValueError(f"kein Todo-Zustand: {status.value}")
     line_no, item = _todo_at(doc, target)
-    if item.urgency == level:
-        return doc.source.to_bytes()
     text = doc.line_text(line_no)
-    new_text = text[:item.body_start] + with_urgency(text[item.body_start:], level)
-    return apply_edits(doc.source, [LineEdit(line_no, line_no + 1, (new_text,))])
+    new_text = todo_text(text, item, status, level)
+    return None if new_text == text else LineEdit(line_no, line_no + 1, (new_text,))
+
+
+def _set_one(doc: Document, target: Target, status: TodoStatus | None, level: Urgency | None) -> bytes:
+    """Ein einzelnes Todo setzen; Fehler werden geworfen (``set_status``/``set_urgency``).
+
+    Args:
+        doc: Aktuelles Dokument.
+        target: Zeile des Todos.
+        status: Gewünschter Zustand oder ``None``.
+        level: Gewünschte Ampel-Stufe oder ``None``.
+
+    Returns:
+        Neue Bytes (unverändert, wenn alles schon stimmt).
+    """
+    edit = _todo_line_edit(doc, target, status, level)
+    return apply_edits(doc.source, [edit]) if edit else doc.source.to_bytes()
 
 
 def with_urgency(body: str, level: Urgency) -> str:

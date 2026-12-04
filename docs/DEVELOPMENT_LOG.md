@@ -2,6 +2,16 @@
 
 Verlauf aller relevanten Änderungen, auch interner. Neueste Einträge oben.
 
+## 2026-12-04 – W11 P1: mehrere Todo-Zielzustände in einem Edit
+
+- **`core/edits.py`:**
+  - `todo_text(line, item, status, level)` ist der eine Textkern für Statuszeichen und Ampel.
+  - `_todo_line_edit` plant daraus je Todo genau eine `LineEdit`. `set_status`/`set_urgency` (streng, werfen) und das neue `set_todos` (überspringt mit Grund) nutzen ihn beide.
+  - `TodoChange`/`TodoEdit` sind die Datentypen für gebündelte Zielzustände.
+- **SSOT:** `routine_days.expire_lines` war dasselbe Muster nur für „verpasst“ und ist entfallen. `routine_service._expire` ruft jetzt `set_todos(..., status=MISSED)`.
+- **Tests:**
+  - `tests/core/test_edits.py`: Batch mit Minimal-Diff/CRLF, Status + Ampel am selben Todo, Überspringen mit Grund (aus `test_routine_days` übernommen und erweitert), Idempotenz, Kollision auf derselben Zeile, `todo_text`.
+
 ## 2026-11-21 – W10: APK
 
 - Signierte APK aus `5c77106` über `tools/build_apk.py` gebaut (sauberer Arbeitsbaum). Signatur per `apksigner` geprüft (SHA-256 `06e0555bc0c9b23f…`, derselbe Keystore). Die APK liegt als `SyncSpike/merkweiser.apk` vor. Stand: 880 Tests bestanden, 1 übersprungen.

@@ -5,7 +5,9 @@ import difflib
 import pytest
 
 from merkweiser.core.document import parse_document
-from merkweiser.core.edits import NotATodoError, add_todo, set_project, set_status, set_urgency
+from merkweiser.core.edits import (NotATodoError, TodoChange, add_todo, set_project, set_status, set_todos,
+                                   set_urgency, todo_text)
+from merkweiser.core.inline import parse_list_item
 from merkweiser.core.inline import TodoStatus, Urgency
 from merkweiser.core.note_ops import NoteNotFoundError, append_note, delete_note, replace_note_text
 from merkweiser.core.patch import (
@@ -99,6 +101,54 @@ def test_set_urgent_wraps_content_before_trailing_tags_and_back() -> None:
     back = set_urgency(parse_document(urgent), tgt(1, "- [ ] ==Kisten packen== #keller"), Urgency.NONE)
     assert back == BASE.encode()
 
+
+
+def test_set_todos_writes_several_lines_in_one_edit_with_minimal_diff() -> None:
+    """W11: Mehrere Todos einer Datei in einem Edit; nur ihre Zeilen ändern sich, CRLF bleibt."""
+    result = set_todos(doc(), [TodoChange(tgt(1, "- [ ] Kisten packen #keller"), status=TodoStatus.DONE),
+                               TodoChange(tgt(3, "  - [ ] Kind"), urgency=Urgency.ROT)])
+    assert result.skipped == ()
+    assert changed_lines(BASE.encode(), result.data) == [
+        "- - [ ] Kisten packen #keller\r\n", "+ - [x] Kisten packen #keller\r\n",
+        "-   - [ ] Kind\r\n", "+   - [ ] ==🔴Kind==\r\n"]
+
+
+def test_set_todos_combines_status_and_urgency_on_the_same_todo() -> None:
+    """Status und Ampel am selben Todo ergeben eine Zeile, beides vom Stand des Zeichenzeitpunkts aus."""
+    result = set_todos(doc(), [TodoChange(tgt(1, "- [ ] Kisten packen #keller"), TodoStatus.MISSED, Urgency.GELB)])
+    assert "- [-] ==Kisten packen== #keller\r\n".encode() in result.data
+
+
+def test_set_todos_skips_stale_and_invalid_targets_but_writes_the_rest() -> None:
+    """Veraltete Ziele, Nicht-Todos und unmögliche Ampeln landen mit Grund in ``skipped``; der Rest wird geschrieben."""
+    day = doc("täglich\n- [ ] a #wdh\n- [x] b #wdh\n- [ ] x == y\nText\n")
+    changes = [TodoChange(Target("x.md", 1, "- [ ] a #wdh"), status=TodoStatus.MISSED),
+               TodoChange(Target("x.md", 2, "- [ ] b #wdh"), status=TodoStatus.MISSED),
+               TodoChange(Target("x.md", 3, "- [ ] x == y"), urgency=Urgency.GELB),
+               TodoChange(Target("x.md", 4, "Text"), status=TodoStatus.DONE)]
+    result = set_todos(day, changes)
+    assert result.data.decode() == "täglich\n- [-] a #wdh\n- [x] b #wdh\n- [ ] x == y\nText\n"
+    assert [change for change, _reason in result.skipped] == changes[1:]
+    assert all(reason for _change, reason in result.skipped)
+
+
+def test_set_todos_is_idempotent_and_rejects_a_second_change_of_the_same_line() -> None:
+    """Schon erreichte Zustände ändern nichts; zwei Änderungen derselben Zeile sind ein Widerspruch."""
+    assert set_todos(doc(), [TodoChange(tgt(2, "- [X] Erledigt"), status=TodoStatus.DONE)]).data == BASE.encode()
+    first = TodoChange(tgt(1, "- [ ] Kisten packen #keller"), status=TodoStatus.DONE)
+    second = TodoChange(tgt(1, "- [ ] Kisten packen #keller"), urgency=Urgency.ROT)
+    result = set_todos(doc(), [first, second])
+    assert b"- [x] Kisten packen #keller\r\n" in result.data and [c for c, _r in result.skipped] == [second]
+
+
+def test_todo_text_is_the_line_core_of_the_single_edits() -> None:
+    """``todo_text`` liefert genau die Zeile, die ``set_status``/``set_urgency`` schreiben würden."""
+    line = "- [ ] Kisten packen #keller"
+    item = parse_list_item(line)
+    assert todo_text(line, item, TodoStatus.DONE, Urgency.ROT) == "- [x] ==🔴Kisten packen== #keller"
+    assert todo_text(line, item) == line
+    with pytest.raises(ValueError):
+        todo_text(line, item, TodoStatus.OTHER)
 
 def test_set_project_replaces_explicit_projects_only() -> None:
     """Projekt setzen ersetzt alle Projekt-Tags der Zeile, andere Tags bleiben."""

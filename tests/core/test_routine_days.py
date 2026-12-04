@@ -1,8 +1,7 @@
 """Tests für die reine Planung von Routinen-Instanzen in Tagesdateien (W9, ``core/routine_days.py``)."""
 
 from merkweiser.core.document import parse_document
-from merkweiser.core.patch import Target
-from merkweiser.core.routine_days import expire_lines, present, plan_day
+from merkweiser.core.routine_days import present, plan_day
 
 
 def doc(text: str):
@@ -24,9 +23,3 @@ def test_plan_day_groups_per_topic_and_is_idempotent() -> None:
     assert first.decode() == "Notiz\n- x\n\ntäglich\n- [x] a #wdh\n- [ ] c #wdh\n\nwerktags\n- [ ] b #wdh\n"
     assert plan_day(parse_document(first), entries) == first
 
-
-def test_expire_lines_skips_changed_targets() -> None:
-    """Nur unveränderte offene Ziele werden ``[-]``; inzwischen abgehakte bleiben."""
-    day = doc("täglich\n- [ ] a #wdh\n- [x] b #wdh\n")
-    after = expire_lines(day, [Target("x.md", 1, "- [ ] a #wdh"), Target("x.md", 2, "- [ ] b #wdh")])
-    assert after.decode() == "täglich\n- [-] a #wdh\n- [x] b #wdh\n"
