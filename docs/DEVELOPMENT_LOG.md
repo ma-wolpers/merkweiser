@@ -30,7 +30,7 @@ Verlauf aller relevanten Änderungen, auch interner. Neueste Einträge oben.
   - `rebase_note_ref` in `test_pending_todos`.
   - Attrappen bekommen `tests.fakes.attach_todo_queue` (ein Flush je Tipp).
 
- Warteschlange `PendingTodos`, Einstellung `flush_seconds`
+## 2026-12-04 – W11 P3: Warteschlange `PendingTodos`, Einstellung `flush_seconds`
 
 - **Neu `app/pending_todos.py`:**
   - Sammelt die gewünschten Zustände je ursprünglicher Adresse; der Ursprung bleibt der zuerst gemeldete.
