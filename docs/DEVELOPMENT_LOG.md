@@ -2,6 +2,24 @@
 
 Verlauf aller relevanten Änderungen, auch interner. Neueste Einträge oben.
 
+## 2026-12-04 – W11 P5: Badge billig (`OpStore.read` mit Stat-Memo)
+
+- **Messung** mit synthetischem Vault (365 Tagesdateien, 1500 echte Schreibvorgänge über `set_todos`, Windows/NTFS; Skript nur im Scratchpad, nicht im Repo). Werte in ms, gemittelt:
+
+  | Messpunkt | vorher | Memo | + `scandir`/str-Pfade |
+  |---|---|---|---|
+  | `conflicts()` | 1647 | 329 | 221 |
+  | `interrupted()` | 777 | 94 | 42 |
+  | `open_issue_count()` (Badge) | 2314 | 281 | 130 |
+  | Badge direkt nach einem Schreibvorgang | – | 293 | 167 |
+  | `duplicates()` kalt | – | 7 | 9 |
+
+  Fast alles war Lesen und Parsen der Op-Dateien: drei Scans je Badge, jeweils `manifest.json` und `state.json` jeder Op. Die Dublettensuche ist auch kalt unerheblich; ein weiterer Umbau dort lohnt sich nicht.
+- **`OpStore.read`:** merkt sich den Text je Datei mit `(st_ino, mtime_ns, size)` und parst je Aufruf neu (eigene Dicts). Der Stat kommt vor dem Lesen, sodass ein Ersatz dazwischen beim nächsten Aufruf neu gelesen wird.
+- **`OpStore.is_final`:** nutzt `read` (eine Lesestelle).
+- **`OpStore.all_ids`:** über `os.scandir` und räumt Memo-Einträge gelöschter Ops weg.
+- **Tests:** `tests/core/test_op_store.py`: kein erneutes Lesen bei unveränderter Datei, neuer Stand nach `set_state` auch nach `DONE`, eigene Dicts je Aufruf, gelöschte Op → leere Dicts und vergessen.
+
 ## 2026-12-04 – W11 P4: Zeile sofort, Flush-Timer, Notiz-Dialoge mit frischem Stand
 
 - **`note_view.todo_line`:**

@@ -50,6 +50,7 @@ Alle sichtbaren Änderungen an Merkweiser stehen hier (Format: Keep a Changelog)
 
 ### Fixed
 
+- **Schnellerer Seitenaufbau bei vielen gespeicherten Änderungen:** Die Zahl am Einstellungen-Symbol wurde bei jedem Neuzeichnen aus allen Backups neu gelesen. Bei etwa 1500 Änderungen kostete das rund 2 Sekunden pro Seitenwechsel, jetzt etwa 0,15 Sekunden.
 - **Mehrere Todos schnell hintereinander abhaken oder priorisieren:** Bisher kam oft nur der erste Tipp an, weil nach jeder Änderung die ganze Seite neu geladen wurde. Ein zweiter Tipp auf denselben Stern schaltet jetzt zuverlässig weiter (gelb → rot). Nach eigenen Änderungen lädt die Seite auch einige Sekunden später nicht noch einmal neu.
 - Bei fehlender Hauptdatei stand „Hauptdatei fehlt: Hauptdatei fehlt“, und eine leere Konfliktversion wurde als „Beide Fassungen sind inhaltlich gleich“ angezeigt, ohne dass man den Fall wegklicken konnte.
 - Konflikte mit dem Hinweis „Entscheidung unterbrochen – bitte erneut entscheiden“ ließen sich nicht entscheiden: Jeder Knopf brach mit einem Fehler ab. Jetzt wird die Entscheidung normal angewendet.

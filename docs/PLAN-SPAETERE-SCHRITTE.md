@@ -1250,6 +1250,6 @@ Abhaken, ⊘ und Stern schrieben pro Tipp synchron und bauten danach die ganze S
 | P2 | `NotesService.set_todos` (ersetzt `set_status`/`set_urgency`); eigene Schreibvorgänge beim Poll quittiert | erledigt |
 | P3 | `app/pending_todos.py` (Warteschlange, Flush je Datei), `Settings.flush_seconds` | erledigt |
 | P4 | `todo_line` malt sich selbst neu, `MobileApp`-Flush-Regeln, Notiz-Dialoge mit frischem Stand, Einstellungsfeld | erledigt |
-| P5 | Badge: messen (synthetischer Vault), `OpStore.read` mit Stat-Memo | offen |
+| P5 | Badge: messen (synthetischer Vault), `OpStore.read` mit Stat-Memo | erledigt (2314 → 130 ms bei 1500 Ops) |
 
 GRENZE(flush): Wird die App innerhalb der Pause hart beendet, ohne dass Android einen Wechsel in den Hintergrund meldet, gehen die wartenden Tipps verloren.

@@ -21,6 +21,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import secrets
 import sys
 from datetime import timezone
@@ -126,6 +127,7 @@ class OpStore:
         self._dir = data.ops_dir
         self._clock = clock
         self._fs = fs
+        self._texts: dict[str, tuple[tuple[int, int, int], str]] = {}  # W11: Memo für ``read`` (Pfad als str)
 
     def create(self, kind: str, plan: dict, blobs: dict[str, bytes], parent: str | None = None) -> Op:
         """Legt eine Op an: Verzeichnis, Lock, Bytes, Manifest, dann ``PREPARED``.
@@ -181,11 +183,31 @@ class OpStore:
         return op
 
     def all_ids(self) -> list[str]:
-        """Alle ``op-id``s, chronologisch (die ID beginnt mit dem Zeitstempel)."""
-        return sorted(p.name for p in self._dir.iterdir() if p.is_dir()) if self._dir.exists() else []
+        """Alle ``op-id``s, chronologisch (die ID beginnt mit dem Zeitstempel).
+
+        Über ``os.scandir`` (W11: Typ ohne eigenen ``stat`` je Eintrag).
+        Vergisst nebenbei Memo-Einträge gelöschter Ops (``read``).
+        """
+        try:
+            with os.scandir(self._dir) as entries:
+                ids = sorted(entry.name for entry in entries if entry.is_dir())
+        except FileNotFoundError:
+            return []
+        if len(self._texts) > 2 * len(ids):
+            alive = set(ids)
+            self._texts = {path: entry for path, entry in self._texts.items()
+                           if os.path.basename(os.path.dirname(path)) in alive}
+        return ids
 
     def read(self, op_id: str) -> tuple[dict, dict]:
         """Liest Manifest und Zustand ohne Lock (nur zur Anzeige und Auswertung).
+
+        W11: Der Dateitext wird je Datei gemerkt und nur neu gelesen, wenn sich
+        ``(st_ino, mtime_ns, size)`` geändert hat. ``state.json`` ändert sich
+        auch nach ``DONE`` noch (z. B. ``automerge_log``), deshalb gibt es kein
+        „fertig = unveränderlich“. ``write_json_atomic`` ersetzt per rename, die
+        Inode wechselt also mit. Geparst wird bei jedem Aufruf neu: Jeder
+        Aufrufer bekommt eigene Dicts.
 
         Args:
             op_id: Die Op.
@@ -193,9 +215,33 @@ class OpStore:
         Returns:
             ``(manifest, state)``; fehlende Dateien ergeben leere Dicts.
         """
-        folder = self._dir / op_id
-        load = lambda name: json.loads((folder / name).read_text(encoding="utf-8")) if (folder / name).exists() else {}
-        return load("manifest.json"), load("state.json")
+        folder = os.path.join(self._dir, op_id)
+        return self._load(os.path.join(folder, "manifest.json")), self._load(os.path.join(folder, "state.json"))
+
+    def _load(self, path: str) -> dict:
+        """JSON einer Op-Datei über das Stat-Memo (``read``).
+
+        Der Stat kommt vor dem Lesen: Wird die Datei dazwischen ersetzt, ist der
+        gemerkte Text neuer als sein Schlüssel, und der nächste Aufruf liest neu.
+
+        Args:
+            path: ``manifest.json`` oder ``state.json`` einer Op.
+
+        Returns:
+            Der Inhalt oder ``{}``, wenn die Datei fehlt.
+        """
+        try:
+            stat = os.stat(path)
+            key = (stat.st_ino, stat.st_mtime_ns, stat.st_size)
+            entry = self._texts.get(path)
+            if entry is None or entry[0] != key:
+                with open(path, encoding="utf-8") as handle:
+                    entry = (key, handle.read())
+                self._texts[path] = entry
+        except FileNotFoundError:
+            self._texts.pop(path, None)
+            return {}
+        return json.loads(entry[1])
 
     def read_blob(self, op_id: str, role: str, sha: str) -> bytes:
         """Liest einen Blob ohne Lock (nur zur Anzeige) und prüft seinen Hash.
@@ -218,8 +264,7 @@ class OpStore:
 
     def is_final(self, op_id: str) -> bool:
         """``True``, wenn die Op abgeschlossen ist (oder nie vorbereitet wurde: dann ``False``)."""
-        path = self._dir / op_id / "state.json"
-        return path.exists() and json.loads(path.read_text(encoding="utf-8")).get("zustand") in FINAL_STATES
+        return self.read(op_id)[1].get("zustand") in FINAL_STATES
 
     def _new_folder(self) -> Path:
         """Legt ein neues Op-Verzeichnis exklusiv an (Kollision → neuer Zufallsteil)."""
