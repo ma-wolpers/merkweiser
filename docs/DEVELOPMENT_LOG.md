@@ -2,6 +2,16 @@
 
 Verlauf aller relevanten Änderungen, auch interner. Neueste Einträge oben.
 
+## 2026-12-04 – W11 P3: Warteschlange `PendingTodos`, Einstellung `flush_seconds`
+
+- **Neu `app/pending_todos.py`:**
+  - Sammelt die gewünschten Zustände je ursprünglicher Adresse; der Ursprung bleibt der zuerst gemeldete.
+  - `flush` schreibt je Datei ein `set_todos`, meldet Fehler, Konflikte und übersprungene Änderungen gesammelt (`FlushReport.problems`) und scannt einmal neu.
+  - `written_target` berechnet die Adresse nach dem Schreiben über `edits.todo_text`, ohne kopierte Textlogik.
+  - `CONFLICT_MESSAGE` wird die eine Konfliktmeldung (P4 stellt `MobileApp.act` darauf um).
+- **`Settings.flush_seconds`** (0–10, Standard 2), im Diagnosebericht mit ausgegeben.
+- **Tests:** `tests/app/test_pending_todos.py` mit echtem synthetischem Vault: zwei Dateien → zwei Schreibvorgänge, Stern zweimal → Rot, hin und zurück → nichts geschrieben, fehlende Datei hält die andere nicht auf, `written_target`, Validierung.
+
 ## 2026-12-04 – W11 P2: `NotesService.set_todos`, eigene Schreibvorgänge quittiert
 
 - **`NotesService.set_todos(relpath, changes)` → `TodoWrite(result, skipped)`:**

@@ -46,6 +46,7 @@ def build_report(settings: Settings, service: NotesService | None, report: Start
     lines += [f"{key}={value}" for key, value in (extra or {}).items()]
     lines += ["", "[Einstellungen]", f"vault={settings.vault}", f"pattern={settings.pattern}",
               f"project_prefix={settings.project_prefix}", f"poll_seconds={settings.poll_seconds}",
+              f"flush_seconds={settings.flush_seconds}",
               f"retention_days={settings.retention_days}"]
     lines += ["", "[Notizordner]"] + _vault_lines(settings, service)
     lines += ["", "[Startbericht]"] + _start_lines(report)
