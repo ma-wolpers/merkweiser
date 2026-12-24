@@ -10,7 +10,7 @@ python tools/build_apk.py --project spikes/s5 # ein Spike (eigene App-ID)
 ```
 
 - Das Skript signiert mit dem **gemeinsamen Keystore** und kopiert das APK nach `SyncSpike/`. Ohne eigene Signatur nimmt `flet build` den Debug-Schlüssel des jeweiligen Rechners, und Android lehnt ein Update von einem anderen Rechner ab („package conflicts with an existing package“).
-- Der Keystore (`merkweiser.jks`, `passwort.txt`) liegt im Syncthing-Ordner 7thCloud unter `tools/merkweiser-signing/`. Das Skript findet ihn relativ zum Repo (`../../7thCloud/tools/merkweiser-signing`); liegt er woanders, `MERKWEISER_SIGNING_DIR` setzen. Pfad und Passwort gehen nur über Umgebungsvariablen an flet-cli, nie ins Repo. **Den Keystore nie neu anlegen:** Ein neuer Schlüssel erzwingt wieder eine Neuinstallation samt Verlust der App-Daten.
+- Der Keystore (`merkweiser.jks`, `passwort.txt`) liegt in einem per Syncthing geteilten Ordner. Das Skript findet ihn nur über die Umgebungsvariable `MERKWEISER_SIGNING_DIR` (am besten dauerhaft als Nutzer-Umgebungsvariable auf jedem Rechner setzen); ohne sie bricht es mit einer Meldung ab. Pfad und Passwort gehen nur über Umgebungsvariablen an flet-cli, nie ins Repo. **Den Keystore nie neu anlegen:** Ein neuer Schlüssel erzwingt wieder eine Neuinstallation samt Verlust der App-Daten.
 - Nach dem Build prüft das Skript per `apksigner` (Android-SDK), ob die APK wirklich mit dem Merkweiser-Schlüssel signiert ist, und kopiert sie nur dann.
 - Unsigniert (nur zum Ausprobieren auf einem Gerät ohne installierte Merkweiser-App): `PYTHONIOENCODING=utf-8 flet build apk --no-rich-output`.
 - Das APK liegt danach in `build/apk/`. Ohne `--no-rich-output` bricht der Build unter Windows ab, sobald die Ausgabe umgeleitet wird (Emoji in der Konsole).

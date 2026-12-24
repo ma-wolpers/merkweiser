@@ -5,9 +5,10 @@ jeweiligen Rechners; Android lehnt dann ein Update von einem anderen Rechner ab
 („package conflicts with an existing package“). Deshalb signieren alle Rechner
 mit demselben Keystore aus einem per Syncthing geteilten Ordner.
 
-Signing-Ordner (``merkweiser.jks``, ``passwort.txt``): Umgebungsvariable
-``MERKWEISER_SIGNING_DIR`` oder ``../../7thCloud/tools/merkweiser-signing``
-relativ zum Repo. Pfad und Passwort gehen nur über die Umgebung an flet-cli
+Signing-Ordner (``merkweiser.jks``, ``passwort.txt``): nur über die
+Umgebungsvariable ``MERKWEISER_SIGNING_DIR``; ohne sie bricht das Skript mit
+einer Meldung ab (kein Standardort, damit kein persönlicher Ordneraufbau im
+Repo steht). Pfad und Passwort gehen nur über die Umgebung an flet-cli
 (``FLET_ANDROID_SIGNING_KEY_STORE``/``…_PASSWORD``, geprüft gegen flet-cli
 0.86.5), nie in die Kommandozeile oder ins Repo.
 
@@ -31,18 +32,26 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-DEFAULT_SIGNING = REPO / ".." / ".." / "7thCloud" / "tools" / "merkweiser-signing"
+SIGNING_ENV = "MERKWEISER_SIGNING_DIR"
 KEY_ALIAS = "merkweiser"
 EXPECTED_SHA256_PREFIX = "06e0555bc0c9b23f"  # öffentlicher Fingerabdruck (README im Signing-Ordner), apksigner-Schreibweise
 
 
 def signing_dir() -> Path:
-    """Ort des gemeinsamen Keystores.
+    """Ort des gemeinsamen Keystores, nur aus ``MERKWEISER_SIGNING_DIR``.
 
     Returns:
-        ``MERKWEISER_SIGNING_DIR`` oder der Standardort relativ zum Repo.
+        Der Ordner aus der Umgebungsvariable (aufgelöst).
+
+    Raises:
+        SystemExit: Die Variable ist nicht gesetzt; die Meldung nennt sie und den Inhalt des Ordners.
     """
-    return Path(os.environ.get("MERKWEISER_SIGNING_DIR") or DEFAULT_SIGNING).resolve()
+    raw = os.environ.get(SIGNING_ENV, "").strip()
+    if not raw:
+        raise SystemExit(
+            f"{SIGNING_ENV} ist nicht gesetzt: auf den geteilten Ordner mit merkweiser.jks und passwort.txt zeigen lassen."
+        )
+    return Path(raw).expanduser().resolve()
 
 
 def flet_command() -> list[str]:
@@ -122,7 +131,7 @@ def main(argv: list[str] | None = None) -> int:
     folder = signing_dir()
     keystore, password_file = folder / "merkweiser.jks", folder / "passwort.txt"
     if not (keystore.is_file() and password_file.is_file()):
-        raise SystemExit(f"Keystore oder Passwort fehlt in {folder} (MERKWEISER_SIGNING_DIR setzen?).")
+        raise SystemExit(f"Keystore oder Passwort fehlt in {folder} ({SIGNING_ENV} prüfen).")
     env = dict(os.environ, PYTHONIOENCODING="utf-8", FLET_ANDROID_SIGNING_KEY_STORE=str(keystore),
                FLET_ANDROID_SIGNING_KEY_STORE_PASSWORD=password_file.read_text(encoding="utf-8").strip(),
                FLET_ANDROID_SIGNING_KEY_ALIAS=KEY_ALIAS)

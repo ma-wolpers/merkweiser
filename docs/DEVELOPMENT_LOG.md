@@ -2,6 +2,11 @@
 
 Verlauf aller relevanten Änderungen, auch interner. Neueste Einträge oben.
 
+## 2026-12-25 – Signing-Ordner nur über die Umgebung
+
+- `tools/build_apk.py` hatte als Standard einen Pfad mit persönlichem Cloud-Ordnernamen relativ zum Repo. Nutzerentscheidung 2026-12-24 (keine persönlichen Pfade in Repos): Der Ordner kommt nur noch aus `MERKWEISER_SIGNING_DIR`; fehlt die Variable, bricht das Skript mit einer Meldung ab, statt still woanders zu suchen.
+- Kurzanleitung, Architektur und der alte Log-Eintrag nennen keinen Cloud-Ordnernamen mehr.
+
 ## 2026-12-04 – W11 P5: Badge billig (`OpStore.read` mit Stat-Memo)
 
 - **Messung** mit synthetischem Vault (365 Tagesdateien, 1500 echte Schreibvorgänge über `set_todos`, Windows/NTFS; Skript nur im Scratchpad, nicht im Repo). Werte in ms, gemittelt:
@@ -417,7 +422,7 @@ Verlauf aller relevanten Änderungen, auch interner. Neueste Einträge oben.
 ## 2026-10-23 – Gemeinsamer Keystore für die Android-App
 
 - Befund: Eine auf diesem Rechner gebaute APK ließ sich nicht über die vom Standrechner installieren („package conflicts with an existing package“), weil `flet build` ohne Signatur den Debug-Schlüssel des jeweiligen Rechners nimmt.
-- Neuer Keystore (PKCS12, Alias `merkweiser`) im Syncthing-Ordner 7thCloud unter `tools/merkweiser-signing/` samt Passwortdatei; `SyncSpike` wird nicht mit dem Standrechner geteilt, 7thCloud schon.
+- Neuer Keystore (PKCS12, Alias `merkweiser`) in einem per Syncthing geteilten Cloud-Ordner samt Passwortdatei; `SyncSpike` wird nicht mit dem Standrechner geteilt, der Cloud-Ordner schon.
 - `tools/build_apk.py`: setzt `FLET_ANDROID_SIGNING_KEY_STORE`, `…_PASSWORD`, `…_KEY_ALIAS` (gegen flet-cli 0.86.5 geprüft, `build_base.py`) und kopiert das APK nach `SyncSpike/`. Kurzanleitung angepasst.
 
 ## 2026-10-23 – Phase 10: Benachrichtigungen in der App (bis auf die Aktivierung)
