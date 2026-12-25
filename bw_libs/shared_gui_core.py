@@ -14,8 +14,10 @@ HOW IT WORKS:
   1. It looks for bw-gui/src/ as a sibling of this program's root directory
      (<parent>/bw-gui/src - the expected and normal location).
   2. If not found there, it tries one level higher (for nested repo layouts).
-  3. As a last resort, it looks inside the program itself for a local copy
-     (this is the stale-copy fallback; do not rely on it).
+
+A bw-gui copy inside the program folder (<program>/bw-gui, a leftover of the old
+submodule setup) is never loaded: development and tests must not silently run
+against a different bw-gui state than the sibling checkout.
 
 A valid bw-gui installation must contain the "laufkern" subpackage. If no valid
 installation is found, ensure_bw_gui_on_path() returns None without raising.
@@ -60,10 +62,10 @@ def _has_laufkern(candidate: Path) -> bool:
 def ensure_bw_gui_on_path() -> Path | None:
     """Add the shared bw-gui src/ directory to sys.path if not already present.
 
-    Searches three candidate locations in priority order:
+    Searches two candidate locations in priority order (never a copy inside the
+    program folder, see the module docstring):
       1. Sibling directory: <program_root>/../bw-gui/src/  (expected location)
       2. Grandparent sibling: <program_root>/../../bw-gui/src/  (nested layouts)
-      3. Local copy fallback: <program_root>/bw-gui/src/  (stale copy — deprecated)
 
     Among candidates that exist on disk, prefers the first one that contains a
     valid bw_gui package with laufkern. Falls back to the first existing candidate
@@ -77,7 +79,6 @@ def ensure_bw_gui_on_path() -> Path | None:
     candidates = (
         repo_root.parent / "bw-gui" / "src",
         repo_root.parent.parent / "bw-gui" / "src",
-        repo_root / "bw-gui" / "src",
     )
 
     existing_candidates: list[Path] = []

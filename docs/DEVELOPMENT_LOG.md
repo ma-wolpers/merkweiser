@@ -2,6 +2,10 @@
 
 Verlauf aller relevanten Änderungen, auch interner. Neueste Einträge oben.
 
+## 2026-12-25 – bw-gui nur noch aus dem Nachbarordner
+
+- `bw_libs/shared_gui_core.py` sucht keine bw-gui-Kopie im Programmordner (`<programm>/bw-gui/src`, Überbleibsel des alten Submoduls) mehr, nur noch `../bw-gui/src` und `../../bw-gui/src` (bw-gui-Plan Schritt 5). Gleiche Änderung in allen `bw_libs`-Kopien der Programmfamilie.
+
 ## 2026-12-25 – Signing-Ordner nur über die Umgebung
 
 - `tools/build_apk.py` hatte als Standard einen Pfad mit persönlichem Cloud-Ordnernamen relativ zum Repo. Nutzerentscheidung 2026-12-24 (keine persönlichen Pfade in Repos): Der Ordner kommt nur noch aus `MERKWEISER_SIGNING_DIR`; fehlt die Variable, bricht das Skript mit einer Meldung ab, statt still woanders zu suchen.
