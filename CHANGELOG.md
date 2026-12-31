@@ -6,7 +6,7 @@ Alle sichtbaren Änderungen an Merkweiser stehen hier (Format: Keep a Changelog)
 
 ### Added
 
-- **Eigenes App-Symbol:** ein Wegweiser, dessen Schilder ein Todo und eine Notiz sind.
+- **Eigenes App-Symbol:** ein weißer Wegweiser auf Schwarz, dessen Schilder ein Todo und eine Notiz sind.
 - **Einstellung „Speichern nach Pause“:** Unter *Einstellungen* legst du fest, wie lange Merkweiser nach dem letzten Abhaken bzw. Stern-Tipp wartet, bevor gespeichert wird (0,5 bis 10 Sekunden, Standard 2).
 - **Todos mit Unterpunkten einklappen:** Unter einem Todo mit Unterpunkten steht „▸ N weitere“. Eingeklappt (Standard) siehst du nur die offenen Unter-Todos; erledigte und verpasste Unter-Todos sowie Punkte ohne Checkbox erscheinen erst nach einem Tipp darauf, „▾ einklappen“ klappt wieder zu. Offene Todos werden nie versteckt. Unter-Todos sind mit ↳ gekennzeichnet. Das gilt im Tab *Tag*, in der Suche, auf der Notiz-Seite und im Tab *Todos*; Merkweiser merkt sich bis zum Schließen der App, was du aufgeklappt hast.
 - **Tab *Todos* zeigt Unter-Todos unter ihrem Eltern-Todo:** Ein Unter-Todo ist kein eigener Eintrag mehr, sondern steht unter seinem obersten Eltern-Todo, auch wenn dieses schon erledigt ist. Ein rotes Unter-Todo bringt den ganzen Eintrag nach „Sehr dringend“. Mit dem Filter „erledigt“ oder „verpasst“ bleiben passende Unter-Todos auch eingeklappt sichtbar. Die Morgen-Benachrichtigung bleibt eine einfache Liste.

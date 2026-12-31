@@ -42,6 +42,8 @@ path = "src"
 # NUR bei leeren Abhängigkeiten automatisch; sobald hier etwas steht, muss flet selbst
 # mit dabei sein, sonst stürzt die App mit „No module named certifi“ ab (Spike S1).
 dependencies = ["flet==0.86.5", "pyjnius", "merkweiser-notify"]
+# App-Symbol: weiß (src/assets/icon.png) auf schwarzem Hintergrund (Nutzerentscheidung 2026-12-31).
+adaptive_icon_background = "#000000"
 
 # Eigene Flet-Erweiterung für geplante Benachrichtigungen (W5, Spike S5); relativer Pfad,
 # flet build macht daraus eine file://-URL.
